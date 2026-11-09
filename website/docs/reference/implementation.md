@@ -800,7 +800,7 @@ use turbo_vision::views::dialog::Dialog;
 use turbo_vision::views::button::Button;
 use turbo_vision::views::static_text::StaticText;
 
-fn main() -> std::io::Result<()> {
+fn main() -> turbo_vision::core::error::Result<()> {
     let mut app = Application::new()?;
     let (width, height) = app.terminal.size();
     

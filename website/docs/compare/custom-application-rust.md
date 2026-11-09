@@ -33,7 +33,7 @@ impl Default for MinimalAppConfig {
     }
 }
 
-fn main() -> std::io::Result<()> {
+fn main() -> turbo_vision::core::error::Result<()> {
     // Application with custom configuration
     let mut app = Application::new()?;
 
@@ -102,7 +102,7 @@ struct DisplayApp {
 }
 
 impl DisplayApp {
-    fn new() -> std::io::Result<Self> {
+    fn new() -> turbo_vision::core::error::Result<Self> {
         let mut app = Application::new()?;
 
         // No menu bar - simpler interface
@@ -148,12 +148,12 @@ impl DisplayApp {
         self.app.run();
     }
 
-    fn shutdown(&mut self) -> std::io::Result<()> {
+    fn shutdown(&mut self) -> turbo_vision::core::error::Result<()> {
         self.app.terminal.shutdown()
     }
 }
 
-fn main() -> std::io::Result<()> {
+fn main() -> turbo_vision::core::error::Result<()> {
     let mut app = DisplayApp::new()?;
 
     app.add_display_window(
@@ -197,7 +197,7 @@ struct EmbeddedApp {
 }
 
 impl EmbeddedApp {
-    fn new(config: EmbeddedAppConfig) -> std::io::Result<Self> {
+    fn new(config: EmbeddedAppConfig) -> turbo_vision::core::error::Result<Self> {
         let app = Application::new()?;
 
         Ok(Self { app, config })
@@ -300,7 +300,7 @@ impl EmbeddedApp {
 const CM_STATUS: u16 = 1000;
 const CM_RESET: u16 = 1001;
 
-fn main() -> std::io::Result<()> {
+fn main() -> turbo_vision::core::error::Result<()> {
     // Detect available memory (simplified)
     let available_memory = 128 * 1024; // 128KB
 
@@ -377,7 +377,7 @@ impl ApplicationBuilder {
         self
     }
 
-    fn build(self) -> std::io::Result<Application> {
+    fn build(self) -> turbo_vision::core::error::Result<Application> {
         let mut app = Application::new()?;
 
         if self.enable_menu {
@@ -406,7 +406,7 @@ impl ApplicationBuilder {
 
 // Usage examples
 
-fn example_minimal() -> std::io::Result<()> {
+fn example_minimal() -> turbo_vision::core::error::Result<()> {
     // Minimal app: no menu, no history
     let mut app = ApplicationBuilder::new()
         .with_menu(false)
@@ -420,7 +420,7 @@ fn example_minimal() -> std::io::Result<()> {
     Ok(())
 }
 
-fn example_display_only() -> std::io::Result<()> {
+fn example_display_only() -> turbo_vision::core::error::Result<()> {
     // Display-only: no menu, no mouse
     let mut app = ApplicationBuilder::new()
         .with_menu(false)
@@ -435,7 +435,7 @@ fn example_display_only() -> std::io::Result<()> {
     Ok(())
 }
 
-fn example_full() -> std::io::Result<()> {
+fn example_full() -> turbo_vision::core::error::Result<()> {
     use turbo_vision::core::menu_data::*;
 
     // Full app: everything enabled
@@ -463,7 +463,7 @@ fn example_full() -> std::io::Result<()> {
     Ok(())
 }
 
-fn main() -> std::io::Result<()> {
+fn main() -> turbo_vision::core::error::Result<()> {
     example_minimal()
 }
 ```
@@ -576,7 +576,7 @@ pub struct Application {
 }
 
 impl Application {
-    pub fn new() -> std::io::Result<Self> {
+    pub fn new() -> turbo_vision::core::error::Result<Self> {
         let terminal = Terminal::init()?;
         let (width, height) = terminal.size();
 

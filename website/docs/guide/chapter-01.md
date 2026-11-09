@@ -68,7 +68,7 @@ The application object provides the framework on which you'll build a real appli
 ```rust
 use turbo_vision::app::Application;
 
-fn main() -> std::io::Result<()> {
+fn main() -> turbo_vision::core::error::Result<()> {
     let mut app = Application::new()?;
     app.run();
     Ok(())
@@ -93,7 +93,7 @@ struct TutorApp {
 }
 
 impl TutorApp {
-    fn new() -> std::io::Result<Self> {
+    fn new() -> turbo_vision::core::error::Result<Self> {
         Ok(Self {
             app: Application::new()?,
         })
@@ -104,7 +104,7 @@ impl TutorApp {
     }
 }
 
-fn main() -> std::io::Result<()> {
+fn main() -> turbo_vision::core::error::Result<()> {
     let mut tutor_app = TutorApp::new()?;
     tutor_app.run();
     Ok(())

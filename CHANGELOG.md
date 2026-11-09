@@ -8,6 +8,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- The user guide's examples compile again (#131): every `main` that calls
+  `Application::new()?` returned `std::io::Result`, which cannot hold the
+  crate's `TurboVisionError`. They now return
+  `turbo_vision::core::error::Result`.
 - `TextViewer` no longer panics on a line wider than the viewer that holds
   multi-byte characters (`é`, `ñ`, `−`, `€`): it cut each visible line by
   byte offset, which could fall inside a character. Lines are now cut, and

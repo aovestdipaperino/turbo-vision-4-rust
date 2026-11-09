@@ -49,7 +49,7 @@ Why wrong? Because if the user cancels, you've got an empty chart window sitting
 **The right way**: Show the dialog *first*. Only create the chart window after the user clicks OK.
 
 ```rust
-fn main() -> std::io::Result<()> {
+fn main() -> turbo_vision::core::error::Result<()> {
     let mut app = Application::new()?;
 
     // Create menu bar and status line
