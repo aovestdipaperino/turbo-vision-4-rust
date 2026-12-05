@@ -17,7 +17,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 - `Label` draws its text from the second column, as `TLabel` did, and lights
-  while its linked view has the focus. Matches Borland: `TLabel::draw`.
+  while its linked view has the focus. Matches Borland: `TLabel::draw`. The
+  input, go to line and file dialogs no longer pad their labels by hand.
 
 ## [4.2.0] - 2026-11-27
 

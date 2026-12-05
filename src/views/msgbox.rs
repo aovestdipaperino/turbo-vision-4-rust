@@ -441,12 +441,14 @@ fn input_dialog(
 
     // Add label
     let label_x = 2;
-    let label_width = label.chars().count() as i16;
-    let label_bounds = Rect::new(label_x, 2, label_x + label_width, 3);
+    // The text starts on the second column (Borland: TLabel::draw), and
+    // `label_bounds` allows for it and for the `~` markers.
+    let label_bounds = label_bounds(label, label_x, 2, 0);
+    let label_width = label_bounds.width();
     dialog.add(Label::new(label_bounds, label));
 
-    // Add input line
-    let input_x = label_x + label_width + 1;
+    // Add input line, right after the label's own trailing margin column
+    let input_x = label_x + label_width;
     let input_width = (bounds.width() - input_x - 3).min(max_length as i16 + 2);
     let input_bounds = Rect::new(input_x, 2, input_x + input_width, 3);
     let mut input = InputLine::new(input_bounds, max_length);
@@ -627,7 +629,7 @@ fn goto_line_dialog(bounds: Rect, title: &str) -> (Dialog, Handle<InputLine>) {
     let mut dialog = Dialog::new(bounds, title);
 
     // Add label
-    let line = format!(" {}", tr("goto-line-label"));
+    let line = tr("goto-line-label");
     dialog.add(Label::new(label_bounds(&line, 2, 2, 18), &line));
 
     // Add input line
@@ -694,6 +696,26 @@ mod tests {
 
     fn test_app() -> Application {
         Application::with_terminal(crate::test_util::test_terminal(80, 25))
+    }
+
+    #[test]
+    fn the_input_box_shows_its_whole_prompt_and_keeps_room_for_the_field() {
+        for label in ["Name:", "~N~ame:", "A longer prompt to type in:"] {
+            let mut app = test_app();
+            app.terminal
+                .event_injector()
+                .send(Event::keyboard(KB_ESC))
+                .unwrap();
+            assert_eq!(input_box(&mut app, "Input", label, "", 20), None);
+            let shown: String = label.chars().filter(|&c| c != '~').collect();
+            let rows = screen(&app);
+            let row = rows
+                .iter()
+                .find(|r| r.contains(&shown))
+                .unwrap_or_else(|| panic!("the whole prompt {shown:?}: {rows:#?}"));
+            let end = row.find(&shown).unwrap() + shown.len();
+            assert!(row[end..].contains(' '), "room before the field: {row:?}");
+        }
     }
 
     #[test]

@@ -329,7 +329,7 @@ impl FileDialog {
         self.file_name = Some(self.dialog.add_typed(file_input));
 
         // Current path label
-        let path_str = format!(" {}", self.current_path.display());
+        let path_str = self.current_path.display().to_string();
         let path_label = Label::new(Rect::new(2, 3, content_width, 3), &path_str);
         self.path_label = Some(self.dialog.add_typed(path_label));
 
@@ -698,7 +698,7 @@ impl FileDialog {
             }
         }
 
-        let path_str = format!(" {}", self.current_path.display());
+        let path_str = self.current_path.display().to_string();
         if let Some(label) = self.path_label.and_then(|h| self.dialog.get_mut(h)) {
             label.set_text(&path_str);
         }
@@ -1462,7 +1462,7 @@ mod modal_flow_tests {
         assert_eq!(pump(&mut fd, Event::keyboard(KB_ENTER)), None);
         assert_eq!(fd.files, vec!["..".to_string(), "b.txt".to_string()]);
         let label = fd.path_label.and_then(|h| fd.dialog.get(h)).unwrap();
-        assert_eq!(label.text(), format!(" {}", tmp.join("sub").display()));
+        assert_eq!(label.text(), tmp.join("sub").display().to_string());
 
         select_in_list(&mut fd, "..");
         assert_eq!(pump(&mut fd, Event::keyboard(KB_ENTER)), None);
