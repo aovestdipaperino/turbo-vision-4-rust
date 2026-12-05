@@ -8,6 +8,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- `Window::set_closeable(false)`, `Dialog::set_closeable`, `Frame::set_closeable`
+  and `closeable(bool)` on `WindowBuilder` and `DialogBuilder` hide the close
+  icon `[■]`: the three cells show the frame line and a click there is an
+  ordinary frame click (it starts a drag, never `CM_CLOSE`). Matches Borland:
+  `TFrame::draw` with `wfClose` clear.
 - A `Group` now broadcasts `CM_RELEASED_FOCUS` (for the child that lost the
   focus) and `CM_RECEIVED_FOCUS` (for the child that gained it) to all its
   children whenever the focused child changes, by Tab, mouse click,

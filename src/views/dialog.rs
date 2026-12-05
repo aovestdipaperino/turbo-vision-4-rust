@@ -114,6 +114,11 @@ impl Dialog {
         self.window.set_resizable(resizable);
     }
 
+    /// Show or hide the dialog's close icon (Borland: wfClose).
+    pub fn set_closeable(&mut self, closeable: bool) {
+        self.window.set_closeable(closeable);
+    }
+
     /// Put the dialog into its modal state, as [`execute`](Self::execute)
     /// does before entering its loop: `State::MODAL` (without it the dialog
     /// ignores OK and Cancel), centred on the desktop along the axes its
@@ -484,6 +489,7 @@ pub struct DialogBuilder {
     title: Option<String>,
     modal: bool,
     resizable: bool,
+    closeable: bool,
     close_on: CloseOn,
 }
 
@@ -495,6 +501,7 @@ impl DialogBuilder {
             title: None,
             modal: false,
             resizable: false,
+            closeable: true,
             close_on: CloseOn::StandardAndButtons,
         }
     }
@@ -537,6 +544,14 @@ impl DialogBuilder {
         self
     }
 
+    /// Sets whether the dialog shows a close icon (default: true; Borland's
+    /// `wfClose`).
+    #[must_use]
+    pub fn closeable(mut self, closeable: bool) -> Self {
+        self.closeable = closeable;
+        self
+    }
+
     /// Builds the Dialog.
     ///
     /// # Panics
@@ -552,6 +567,7 @@ impl DialogBuilder {
         if self.resizable {
             dialog.set_resizable(true);
         }
+        dialog.set_closeable(self.closeable);
 
         if self.modal {
             let current_state = dialog.state();

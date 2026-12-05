@@ -43,6 +43,8 @@ pub struct Frame {
     zoomed_override: bool,
     /// The zoom icon's equivalent of `close_pressed`.
     zoom_pressed: bool,
+    /// Whether the close icon is drawn and live (Borland: wfClose).
+    closeable: bool,
 }
 
 /// Frame palette types for different window types
@@ -83,13 +85,30 @@ impl Frame {
             max_bounds: None,
             zoomed_override: false,
             zoom_pressed: false,
+            closeable: true,
         }
     }
 
     /// True if the given position is over the close icon `[■]` on the top
     /// frame row (columns 2..=4 relative to the frame's left edge).
-    fn is_on_close_icon(pos: crate::core::geometry::Point) -> bool {
-        pos.y == 0 && pos.x >= 2 && pos.x <= 4
+    /// Always false when the frame is not closeable.
+    fn is_on_close_icon(&self, pos: crate::core::geometry::Point) -> bool {
+        self.closeable && pos.y == 0 && pos.x >= 2 && pos.x <= 4
+    }
+
+    /// Whether the close icon is drawn (Borland: wfClose).
+    pub fn is_closeable(&self) -> bool {
+        self.closeable
+    }
+
+    /// Show or hide the close icon (matches Borland's wfClose flag).
+    ///
+    /// Matches Borland: `TFrame::draw` draws the close icon only
+    /// `if (owner->flags & wfClose)`. Without it the three cells show the
+    /// frame's own line, and a click there is an ordinary frame click.
+    pub fn set_closeable(&mut self, closeable: bool) {
+        self.closeable = closeable;
+        self.close_pressed = false;
     }
 
     /// Leftmost column of the zoom icon `[\u{25B2}]`, three cells wide, sitting
@@ -248,7 +267,7 @@ impl View for Frame {
         //   - '[' and ']' use low byte (03) -> cpDialog[3] -> frame_attr (White on LightGray)
         //   - '■' uses high byte (05) -> cpDialog[5] -> close_icon_attr (LightGreen on LightGray)
         // See local-only/about.png and tframe.cc:123 (b.moveCStr(2, closeIcon, cFrame))
-        if width > 5 {
+        if self.closeable && width > 5 {
             buf.put_char(2, '[', frame_attr);
             buf.put_char(3, '■', close_icon_attr); // Uses palette highlight color
             buf.put_char(4, ']', frame_attr);
@@ -350,7 +369,7 @@ impl View for Frame {
             && (event.mouse.buttons & MB_LEFT_BUTTON) != 0
             && event.mouse.double_click
             && event.mouse.pos.y == 0
-            && !Self::is_on_close_icon(event.mouse.pos)
+            && !self.is_on_close_icon(event.mouse.pos)
             && !self.is_on_zoom_icon(event.mouse.pos)
         {
             *event = crate::core::event::Event::command(crate::core::command::CM_ZOOM);
@@ -381,7 +400,7 @@ impl View for Frame {
             // Check if click is on the top frame line (title bar)
             if mouse_pos.y == 0 {
                 // Check if click is on the close button [■] at position (2,3,4)
-                if mouse_pos.x >= 2 && mouse_pos.x <= 4 {
+                if self.is_on_close_icon(mouse_pos) {
                     // Close button area - arm press tracking, don't start
                     // drag, and consume the press so it doesn't leak to other
                     // views. Close fires only on the matching MouseUp.
@@ -414,7 +433,7 @@ impl View for Frame {
 
             if self.close_pressed {
                 self.close_pressed = false;
-                if Self::is_on_close_icon(mouse_pos) {
+                if self.is_on_close_icon(mouse_pos) {
                     // Generate close command
                     *event = Event::command(CM_CLOSE);
                 } else {
@@ -804,5 +823,71 @@ mod tests {
         // Once the extent is known it wins, override or not.
         frame.set_max_bounds(Rect::new(0, 0, 80, 25));
         assert!(!frame.is_zoomed());
+    }
+    // --- Close icon (Borland: wfClose) ----------------------------------
+
+    #[test]
+    fn a_window_that_is_not_closeable_draws_no_close_icon() {
+        use crate::views::view::View;
+        let mut terminal = crate::test_util::test_terminal(40, 10);
+        let mut w = crate::views::window::Window::new(Rect::new(0, 0, 20, 5), "T");
+        w.set_closeable(false);
+        w.draw(&mut terminal);
+        for x in 2..5 {
+            let cell = terminal.read_cell(x, 0).unwrap();
+            assert_eq!(cell.ch, '═', "cell {x} shows the frame line");
+        }
+        let neighbour = terminal.read_cell(1, 0).unwrap();
+        assert_eq!(terminal.read_cell(3, 0).unwrap().attr, neighbour.attr);
+    }
+
+    #[test]
+    fn a_closeable_window_still_draws_the_icon() {
+        use crate::views::view::View;
+        let mut terminal = crate::test_util::test_terminal(40, 10);
+        let mut w = crate::views::window::Window::new(Rect::new(0, 0, 20, 5), "T");
+        w.draw(&mut terminal);
+        assert_eq!(terminal.read_cell(3, 0).unwrap().ch, '■');
+    }
+
+    #[test]
+    fn clicking_where_the_close_icon_was_does_not_close() {
+        let mut f = frame();
+        f.set_closeable(false);
+        let down = press_at(&mut f, 3, 0);
+        assert_ne!(down.what, EventType::Nothing, "the press is not swallowed");
+        assert!(f.state().contains(State::DRAGGING), "it starts a drag");
+        let up = release_at(&mut f, 3, 0);
+        assert!(!(up.what == EventType::Command && up.command == CM_CLOSE));
+    }
+
+    #[test]
+    fn a_dialog_can_hide_its_close_icon_too() {
+        use crate::views::view::View;
+        let mut terminal = crate::test_util::test_terminal(40, 10);
+        let mut d = crate::views::dialog::DialogBuilder::new()
+            .bounds(Rect::new(0, 0, 20, 5))
+            .title("T")
+            .closeable(false)
+            .build();
+        d.draw(&mut terminal);
+        assert_eq!(terminal.read_cell(3, 0).unwrap().ch, '═');
+        let mut d2 = crate::views::dialog::Dialog::new(Rect::new(0, 0, 20, 5), "T");
+        d2.set_closeable(false);
+        d2.draw(&mut terminal);
+        assert_eq!(terminal.read_cell(3, 0).unwrap().ch, '═');
+    }
+
+    #[test]
+    fn a_window_builder_can_hide_the_close_icon() {
+        use crate::views::view::View;
+        let mut terminal = crate::test_util::test_terminal(40, 10);
+        let mut w = crate::views::window::WindowBuilder::new()
+            .bounds(Rect::new(0, 0, 20, 5))
+            .title("T")
+            .closeable(false)
+            .build();
+        w.draw(&mut terminal);
+        assert_eq!(terminal.read_cell(3, 0).unwrap().ch, '═');
     }
 }

@@ -342,6 +342,11 @@ impl Window {
         self.frame.set_zoomable(zoomable);
     }
 
+    /// Show or hide the frame's close icon (Borland: wfClose).
+    pub fn set_closeable(&mut self, closeable: bool) {
+        self.frame.set_closeable(closeable);
+    }
+
     /// Whether the window fills the extent a zoom would take it to.
     ///
     /// Derived from the current bounds, so it is right however the window came
@@ -1193,6 +1198,7 @@ pub struct WindowBuilder {
     bounds: Option<Rect>,
     title: Option<String>,
     resizable: bool,
+    closeable: bool,
     palette_type: WindowPaletteType,
     grow_mode: crate::core::state::GrowFlags,
 }
@@ -1204,6 +1210,7 @@ impl WindowBuilder {
             bounds: None,
             title: None,
             resizable: true, // Default to resizable (matches Borland TWindow with wfGrow)
+            closeable: true,
             palette_type: WindowPaletteType::Blue,
             // Deliberately not gfGrowAll — see the comment in Window::new_with_palette.
             grow_mode: crate::core::state::Grow::HI_X | crate::core::state::Grow::HI_Y,
@@ -1230,6 +1237,14 @@ impl WindowBuilder {
     #[must_use]
     pub fn resizable(mut self, resizable: bool) -> Self {
         self.resizable = resizable;
+        self
+    }
+
+    /// Sets whether the window shows a close icon (default: true; Borland's
+    /// `wfClose`).
+    #[must_use]
+    pub fn closeable(mut self, closeable: bool) -> Self {
+        self.closeable = closeable;
         self
     }
 
@@ -1277,6 +1292,7 @@ impl WindowBuilder {
         let mut window =
             Window::new_with_palette(bounds, &title, frame_palette, self.palette_type, resizable);
         window.set_grow_mode(self.grow_mode);
+        window.set_closeable(self.closeable);
         window
     }
 }
