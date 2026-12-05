@@ -28,6 +28,203 @@ const MENU_SELECTED: u8 = 2; // Selected item text
 const MENU_DISABLED: u8 = 3; // Disabled item text
 const MENU_SHORTCUT: u8 = 4; // Shortcut/accelerator text
 
+/// The four colours a menu box is drawn with.
+#[derive(Clone, Copy)]
+pub(crate) struct MenuBoxColors {
+    pub normal: crate::core::palette::Attr,
+    pub selected: crate::core::palette::Attr,
+    pub disabled: crate::core::palette::Attr,
+    pub shortcut: crate::core::palette::Attr,
+}
+
+/// Width of the box for a menu, blank columns included.
+///
+/// Matches Borland: `getRect` in tmenubox.cpp. The width is 10 or the widest
+/// row: name + 6, plus 3 for a submenu arrow or the shortcut + 2. Names count
+/// characters, not bytes, and not the `~` markers.
+pub(crate) fn menu_box_width(menu: &Menu) -> usize {
+    let mut width = 10;
+    for item in &menu.items {
+        let row = match item {
+            MenuItem::Regular { text, shortcut, .. } => {
+                text.replace('~', "").chars().count()
+                    + 6
+                    + shortcut.as_ref().map_or(0, |s| s.chars().count() + 2)
+            }
+            MenuItem::SubMenu { text, .. } => text.replace('~', "").chars().count() + 6 + 3,
+            MenuItem::Separator => 0,
+        };
+        width = width.max(row);
+    }
+    width
+}
+
+/// Draw a menu box with its top left corner at `(x, y)`, `box_width` columns
+/// wide (see [`menu_box_width`]) and `menu.items.len() + 2` rows tall.
+///
+/// Matches Borland: `TMenuBox::draw` and `frameLine` with frameChars
+/// `" ┌─┐  └─┘  │ │  ├─┤ "`. Column 0 and the last column are blank in the
+/// normal colour, the frame is at columns 1 and `box_width - 2`, item text
+/// starts at column 3 and the shortcut ends at `box_width - 3`. The submenu
+/// arrow is at `box_width - 4`.
+///
+/// Shared by `MenuBox` and the drop-downs of `MenuBar`, so both always draw
+/// the same.
+pub(crate) fn draw_menu_box(
+    terminal: &mut Terminal,
+    x: i16,
+    y: i16,
+    box_width: usize,
+    menu: &Menu,
+    current: Option<usize>,
+    colors: MenuBoxColors,
+) {
+    if box_width < 6 {
+        return; // Too small to draw
+    }
+    let MenuBoxColors {
+        normal: normal_attr,
+        selected: selected_attr,
+        disabled: disabled_attr,
+        shortcut: shortcut_attr,
+    } = colors;
+
+    // The frame is two columns narrower than the box and drawn one in.
+    let width = box_width - 2;
+
+    let blank_edges = |terminal: &mut Terminal, row: i16| {
+        let mut blank = DrawBuffer::new(1);
+        blank.put_char(0, ' ', normal_attr);
+        write_line_to_terminal(terminal, x, row, &blank);
+        write_line_to_terminal(terminal, x + box_width as i16 - 1, row, &blank);
+    };
+    let edge_row = |left: char, right: char| {
+        let mut buf = DrawBuffer::new(width);
+        buf.put_char(0, left, normal_attr);
+        for i in 1..width - 1 {
+            buf.put_char(i, '─', normal_attr);
+        }
+        buf.put_char(width - 1, right, normal_attr);
+        buf
+    };
+
+    write_line_to_terminal(terminal, x + 1, y, &edge_row('┌', '┐'));
+    blank_edges(terminal, y);
+
+    let mut row = 1;
+    for (idx, item) in menu.items.iter().enumerate() {
+        let is_selected = Some(idx) == current;
+
+        let buf = match item {
+            MenuItem::Separator => edge_row('├', '┤'),
+            MenuItem::Regular {
+                text,
+                enabled,
+                shortcut,
+                command,
+                checked,
+                ..
+            } => {
+                // Disabled = MenuItem flag off OR command disabled globally.
+                // Disabled items stay dim even when selected, so the user can
+                // see the item cannot be executed. Matches Borland's distinct
+                // selected-disabled colour (TMenuView::draw).
+                let is_enabled = *enabled && command_set::command_enabled(*command);
+                let color = if !is_enabled {
+                    disabled_attr
+                } else if is_selected {
+                    selected_attr
+                } else {
+                    normal_attr
+                };
+                let accel_color = if !is_enabled {
+                    disabled_attr
+                } else if is_selected {
+                    selected_attr
+                } else {
+                    shortcut_attr
+                };
+
+                let mut buf = DrawBuffer::new(width);
+                buf.put_char(0, '│', normal_attr);
+                for i in 1..width - 1 {
+                    buf.put_char(i, ' ', color);
+                }
+                // Flag items get a check mark in the left padding column
+                if checked.is_some_and(|f| f()) {
+                    buf.put_char(1, '√', color);
+                }
+                put_menu_text(&mut buf, text, color, accel_color);
+
+                // The shortcut ends at box_width - 3 (frame column width - 2)
+                if let Some(shortcut_text) = shortcut {
+                    let start = (width - 2).saturating_sub(shortcut_text.chars().count());
+                    for (i, ch) in shortcut_text.chars().enumerate() {
+                        if start + i < width - 1 {
+                            buf.put_char(start + i, ch, color);
+                        }
+                    }
+                }
+                buf.put_char(width - 1, '│', normal_attr);
+                buf
+            }
+            MenuItem::SubMenu { text, .. } => {
+                let color = if is_selected {
+                    selected_attr
+                } else {
+                    normal_attr
+                };
+                let accel_color = if is_selected {
+                    selected_attr
+                } else {
+                    shortcut_attr
+                };
+
+                let mut buf = DrawBuffer::new(width);
+                buf.put_char(0, '│', normal_attr);
+                for i in 1..width - 1 {
+                    buf.put_char(i, ' ', color);
+                }
+                put_menu_text(&mut buf, text, color, accel_color);
+                // The arrow is at box_width - 4 (frame column width - 3)
+                buf.put_char(width - 3, '►', color);
+                buf.put_char(width - 1, '│', normal_attr);
+                buf
+            }
+        };
+        write_line_to_terminal(terminal, x + 1, y + row as i16, &buf);
+        blank_edges(terminal, y + row as i16);
+        row += 1;
+    }
+
+    write_line_to_terminal(terminal, x + 1, y + row as i16, &edge_row('└', '┘'));
+    blank_edges(terminal, y + row as i16);
+}
+
+/// Item text from frame column 2 (box column 3), with the `~X~` accelerator
+/// in `accel_color`.
+fn put_menu_text(
+    buf: &mut DrawBuffer,
+    text: &str,
+    color: crate::core::palette::Attr,
+    accel_color: crate::core::palette::Attr,
+) {
+    let limit = buf.len();
+    let mut x = 2;
+    let mut in_accel = false;
+    for ch in text.chars() {
+        if ch == '~' {
+            in_accel = !in_accel;
+            continue;
+        }
+        if x >= limit.saturating_sub(1) {
+            break;
+        }
+        buf.put_char(x, ch, if in_accel { accel_color } else { color });
+        x += 1;
+    }
+}
+
 /// `MenuBox` - Popup menu container
 ///
 /// Displays a vertical menu with borders, shadows, and selection highlighting.
@@ -62,52 +259,16 @@ impl MenuBox {
 
     /// Calculate bounds for menu based on content
     ///
-    /// Matches Borland: `getRect()` in tmenubox.cc
+    /// Matches Borland: `getRect()` in tmenubox.cpp, see [`menu_box_width`].
     fn calculate_bounds(position: Point, menu: &Menu) -> Rect {
-        let mut width = 10; // Minimum width
-        let mut height = 2; // Top and bottom borders
-
-        // Calculate maximum width needed
-        for item in &menu.items {
-            let item_width = match item {
-                MenuItem::Regular { text, shortcut, .. } => {
-                    let text_len = text.replace('~', "").chars().count();
-                    let shortcut_len = shortcut.as_ref().map_or(0, |s| s.chars().count() + 2);
-                    text_len + shortcut_len + 6 // Padding
-                }
-                MenuItem::SubMenu { text, .. } => {
-                    let text_len = text.replace('~', "").chars().count();
-                    text_len + 6 + 3 // Padding + submenu arrow
-                }
-                MenuItem::Separator => 4, // Just borders
-            };
-            width = width.max(item_width);
-            height += 1;
-        }
-
-        // Matches Borland: TMenuBox::getRect. The box is two columns wider
-        // than its frame, for the blank column outside each side.
-        let width = width + 2;
+        let width = menu_box_width(menu);
+        let height = menu.items.len() + 2; // Top and bottom borders
         Rect::new(
             position.x,
             position.y,
             position.x + width as i16,
             position.y + height as i16,
         )
-    }
-
-    /// The blank column on each side of a row. Matches Borland:
-    /// `TMenuBox::frameLine` (`moveBuf(0, ..., cNormal, 2)`).
-    fn draw_blank_edges(
-        terminal: &mut Terminal,
-        y: i16,
-        box_width: usize,
-        attr: crate::core::palette::Attr,
-    ) {
-        let mut blank = DrawBuffer::new(1);
-        blank.put_char(0, ' ', attr);
-        write_line_to_terminal(terminal, 0, y, &blank);
-        write_line_to_terminal(terminal, box_width as i16 - 1, y, &blank);
     }
 
     /// Get the command from the currently selected item
@@ -172,184 +333,24 @@ impl View for MenuBox {
 
     fn draw(&mut self, terminal: &mut Terminal) {
         let box_width = self.core.bounds.width_clamped() as usize;
-        let height = self.core.bounds.height_clamped() as usize;
-
-        if height < 2 || box_width < 6 {
-            return; // Too small to draw
-        }
-
         let Some(menu) = self.menu_state.get_menu() else {
             return;
         };
-
-        // Matches Borland: `TMenuBox::frameLine`. Column 0 and the last column
-        // are blank, so the frame is two columns narrower than the box and
-        // drawn one column in.
-        let width = box_width - 2;
-        let normal_attr = self.map_color(MENU_NORMAL);
-        let selected_attr = self.map_color(MENU_SELECTED);
-        let disabled_attr = self.map_color(MENU_DISABLED);
-        let shortcut_attr = self.map_color(MENU_SHORTCUT);
-
-        // Draw top border
-        let mut buf = DrawBuffer::new(width);
-        buf.put_char(0, '┌', normal_attr);
-        for i in 1..width - 1 {
-            buf.put_char(i, '─', normal_attr);
-        }
-        buf.put_char(width - 1, '┐', normal_attr);
-        write_line_to_terminal(terminal, 1, 0, &buf);
-        Self::draw_blank_edges(terminal, 0, box_width, normal_attr);
-
-        // Draw menu items
-        let mut y = 1;
-        for (idx, item) in menu.items.iter().enumerate() {
-            if y >= height - 1 {
-                break; // No more room
-            }
-
-            let mut buf = DrawBuffer::new(width);
-            let is_selected = Some(idx) == self.menu_state.current;
-
-            match item {
-                MenuItem::Separator => {
-                    // Draw separator line
-                    buf.put_char(0, '├', normal_attr);
-                    for i in 1..width - 1 {
-                        buf.put_char(i, '─', normal_attr);
-                    }
-                    buf.put_char(width - 1, '┤', normal_attr);
-                }
-                MenuItem::Regular {
-                    text,
-                    enabled,
-                    shortcut,
-                    command,
-                    checked,
-                    ..
-                } => {
-                    // Disabled = MenuItem flag off OR command disabled globally
-                    let is_enabled = *enabled && command_set::command_enabled(*command);
-                    // Disabled items stay dim even when selected, so the user
-                    // can see the item cannot be executed. Matches Borland's
-                    // distinct selected-disabled color (TMenuView::draw);
-                    // menu_bar.rs draws disabled items the same way.
-                    let color = if !is_enabled {
-                        disabled_attr
-                    } else if is_selected {
-                        selected_attr
-                    } else {
-                        normal_attr
-                    };
-
-                    // Left border
-                    buf.put_char(0, '│', normal_attr);
-
-                    // Fill with spaces
-                    for i in 1..width - 1 {
-                        buf.put_char(i, ' ', color);
-                    }
-
-                    // Flag items get a check mark in the left padding column
-                    if checked.is_some_and(|f| f()) {
-                        buf.put_char(1, '√', color);
-                    }
-
-                    // Draw text with accelerator highlighting
-                    let mut x = 2;
-                    let mut chars = text.chars();
-                    while let Some(ch) = chars.next() {
-                        if ch == '~' {
-                            // Read accelerator
-                            if let Some(accel_ch) = chars.next() {
-                                if accel_ch == '~' {
-                                    break; // End of accelerator
-                                }
-                                let accel_color = if is_selected {
-                                    selected_attr
-                                } else {
-                                    shortcut_attr
-                                };
-                                buf.put_char(x, accel_ch, accel_color);
-                                x += 1;
-                            }
-                        } else {
-                            buf.put_char(x, ch, color);
-                            x += 1;
-                        }
-                    }
-
-                    // Draw shortcut right-aligned
-                    if let Some(shortcut_text) = shortcut {
-                        let shortcut_x = width - shortcut_text.chars().count() - 2;
-                        for (i, ch) in shortcut_text.chars().enumerate() {
-                            buf.put_char(shortcut_x + i, ch, shortcut_attr);
-                        }
-                    }
-
-                    // Right border
-                    buf.put_char(width - 1, '│', normal_attr);
-                }
-                MenuItem::SubMenu { text, .. } => {
-                    let color = if is_selected {
-                        selected_attr
-                    } else {
-                        normal_attr
-                    };
-
-                    // Left border
-                    buf.put_char(0, '│', normal_attr);
-
-                    // Fill with spaces
-                    for i in 1..width - 1 {
-                        buf.put_char(i, ' ', color);
-                    }
-
-                    // Draw text
-                    let mut x = 2;
-                    let mut chars = text.chars();
-                    while let Some(ch) = chars.next() {
-                        if ch == '~' {
-                            if let Some(accel_ch) = chars.next() {
-                                if accel_ch == '~' {
-                                    break;
-                                }
-                                let accel_color = if is_selected {
-                                    selected_attr
-                                } else {
-                                    shortcut_attr
-                                };
-                                buf.put_char(x, accel_ch, accel_color);
-                                x += 1;
-                            }
-                        } else {
-                            buf.put_char(x, ch, color);
-                            x += 1;
-                        }
-                    }
-
-                    // Draw submenu arrow
-                    buf.put_char(width - 2, '►', color);
-
-                    // Right border
-                    buf.put_char(width - 1, '│', normal_attr);
-                }
-            }
-
-            write_line_to_terminal(terminal, 1, y as i16, &buf);
-            Self::draw_blank_edges(terminal, y as i16, box_width, normal_attr);
-            y += 1;
-        }
-
-        // Draw bottom border
-        let mut buf = DrawBuffer::new(width);
-        buf.put_char(0, '└', normal_attr);
-        for i in 1..width - 1 {
-            buf.put_char(i, '─', normal_attr);
-        }
-        buf.put_char(width - 1, '┘', normal_attr);
-        write_line_to_terminal(terminal, 1, y as i16, &buf);
-        Self::draw_blank_edges(terminal, y as i16, box_width, normal_attr);
+        let colors = MenuBoxColors {
+            normal: self.map_color(MENU_NORMAL),
+            selected: self.map_color(MENU_SELECTED),
+            disabled: self.map_color(MENU_DISABLED),
+            shortcut: self.map_color(MENU_SHORTCUT),
+        };
+        draw_menu_box(
+            terminal,
+            0,
+            0,
+            box_width,
+            menu,
+            self.menu_state.current,
+            colors,
+        );
 
         // Draw shadow
         if self.core.state.contains(State::SHADOW) {
@@ -515,7 +516,7 @@ mod tests {
     fn test_menubox_width_counts_characters() {
         let menu = MenuBuilder::new().item("~C~onfiguración", 100).build();
         let menubox = MenuBox::new(Point::new(0, 0), menu);
-        assert_eq!(menubox.bounds().width(), 13 + 6 + 2);
+        assert_eq!(menubox.bounds().width(), 13 + 6);
     }
 
     #[test]
