@@ -32,6 +32,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   The sorted list, directory list, file list and history viewer share one
   row drawing with it, as in Borland where all derive from `TListViewer`.
 
+### Fixed
+- Views added with `Window::add_frame_child` (scroll bars on the frame) now
+  receive the mouse and the `CM_MOUSE_AUTO_REPEAT` broadcast, as any child of
+  `TWindow` does. A click on one no longer drags the window, and a thumb drag
+  keeps its mouse capture until the button is released.
+
 ## [4.2.0] - 2026-11-27
 
 ### Added

@@ -19,6 +19,9 @@ pub struct Window {
     /// Direct children of window (positioned relative to window frame, not interior)
     /// Used for scrollbars and other frame-relative elements
     frame_children: Vec<Box<dyn View>>,
+    /// Frame child that took a `MouseDown` and keeps getting the mouse until
+    /// the button is released (a scroll bar thumb drag leaves its bounds)
+    frame_capture: Option<usize>,
     /// Drag start position (relative to mouse when drag started)
     drag_offset: Option<Point>,
     /// Resize start size (size when resize drag started)
@@ -172,6 +175,7 @@ impl Window {
             frame,
             interior,
             frame_children: Vec::new(),
+            frame_capture: None,
             drag_offset: None,
             resize_start_size: None,
             min_size: Point::new(16, 6),
@@ -202,6 +206,55 @@ impl Window {
         // during draw.
         self.frame_children.push(view);
         self.frame_children.len() - 1
+    }
+
+    /// Route a mouse event to the frame child under it, or to the child that
+    /// captured the mouse. Returns true when the event was handled and the
+    /// window should stop. Positions are window-local on entry and on exit.
+    ///
+    /// Matches Borland: `TGroup::handleEvent` sends positional events to the
+    /// child under the pointer; a held button keeps its target (`dragView`
+    /// style capture) so a thumb drag survives leaving the bar.
+    fn frame_children_take_event(&mut self, event: &mut Event) -> bool {
+        if !matches!(
+            event.what,
+            EventType::MouseDown
+                | EventType::MouseUp
+                | EventType::MouseMove
+                | EventType::MouseAuto
+                | EventType::MouseWheelUp
+                | EventType::MouseWheelDown
+        ) || self.drag_offset.is_some()
+            || self.resize_start_size.is_some()
+        {
+            return false;
+        }
+        let pos = event.mouse.pos;
+        let target = match self.frame_capture {
+            Some(i) if i < self.frame_children.len() => Some(i),
+            _ => self
+                .frame_children
+                .iter()
+                .rposition(|c| c.bounds().contains(pos)),
+        };
+        let Some(index) = target else {
+            return false;
+        };
+        let what = event.what;
+        let child = &mut self.frame_children[index];
+        let origin = child.bounds().a;
+        event.mouse.pos.x -= origin.x;
+        event.mouse.pos.y -= origin.y;
+        child.handle_event(event);
+        event.mouse.pos = pos;
+        match what {
+            EventType::MouseDown if event.what == EventType::Nothing => {
+                self.frame_capture = Some(index);
+            }
+            EventType::MouseUp => self.frame_capture = None,
+            _ => {}
+        }
+        event.what == EventType::Nothing
     }
 
     /// Update a frame child's bounds (for use by subclasses during resize)
@@ -591,6 +644,19 @@ pub trait WindowLike: GroupLike {
                 self.set_bounds(b);
                 event.clear();
                 return;
+            }
+        }
+
+        // Frame children (scroll bars on the frame) are window children in
+        // Borland and get the clicks on them, in their own space. They come
+        // before the frame so a click on a frame scroll bar does not start a
+        // window drag or resize. Mouse positions here are window-local.
+        if self.window_mut().frame_children_take_event(event) {
+            return;
+        }
+        if event.what == EventType::Broadcast {
+            for child in &mut self.window_mut().frame_children {
+                child.handle_event(event);
             }
         }
 
@@ -1443,5 +1509,88 @@ mod tests {
         let mut ev = Event::keyboard(KB_RIGHT);
         window.handle_event(&mut ev);
         assert_eq!(window.bounds(), original);
+    }
+
+    // --- Frame children get mouse events and broadcasts ------------------
+
+    fn window_with_frame_bar() -> Window {
+        use crate::views::scrollbar::ScrollBar;
+        let mut window = Window::new(Rect::new(5, 3, 35, 13), "Bar");
+        let mut bar = ScrollBar::new_vertical(Rect::new(29, 1, 30, 9));
+        bar.set_params(50, 0, 100, 10, 1);
+        bar.set_total(100);
+        window.add_frame_child(Box::new(bar));
+        window
+    }
+
+    fn bar_value(window: &mut Window) -> i32 {
+        window
+            .get_frame_child_mut(0)
+            .and_then(|c| {
+                c.as_any()
+                    .downcast_ref::<crate::views::scrollbar::ScrollBar>()
+            })
+            .map(crate::views::scrollbar::ScrollBar::get_value)
+            .unwrap()
+    }
+
+    fn mouse(what: EventType, x: i16, y: i16) -> Event {
+        let mut e = Event::nothing();
+        e.what = what;
+        e.mouse.buttons = crate::core::event::MB_LEFT_BUTTON;
+        e.mouse.pos = Point::new(x, y);
+        e
+    }
+
+    #[test]
+    fn a_click_on_a_frame_scroll_bar_reaches_the_bar() {
+        // Matches Borland: a scroll bar on the frame is an ordinary TWindow child.
+        let mut window = window_with_frame_bar();
+        // Window-local coordinates: the bottom arrow is the bar's last row.
+        let mut e = mouse(EventType::MouseDown, 29, 8);
+        window.handle_event(&mut e);
+        assert_eq!(bar_value(&mut window), 51);
+        assert_eq!(e.what, EventType::Nothing, "the click was taken");
+        assert_eq!(window.bounds().a, Point::new(5, 3));
+        assert!(!window.state().contains(State::DRAGGING));
+    }
+
+    #[test]
+    fn a_frame_bar_thumb_drag_continues_outside_its_bounds() {
+        let mut window = window_with_frame_bar();
+        // Thumb sits mid-track; press on it, then move and release far away.
+        let mut down = mouse(EventType::MouseDown, 29, 4);
+        window.handle_event(&mut down);
+        assert_eq!(down.what, EventType::Nothing);
+        let before = bar_value(&mut window);
+        let mut mv = mouse(EventType::MouseMove, 10, 8);
+        window.handle_event(&mut mv);
+        assert_ne!(
+            bar_value(&mut window),
+            before,
+            "the drag followed the pointer"
+        );
+        assert_eq!(
+            window.bounds().a,
+            Point::new(5, 3),
+            "the window did not move"
+        );
+        let mut up = mouse(EventType::MouseUp, 10, 8);
+        window.handle_event(&mut up);
+        let after = bar_value(&mut window);
+        let mut mv = mouse(EventType::MouseMove, 10, 1);
+        window.handle_event(&mut mv);
+        assert_eq!(bar_value(&mut window), after, "the drag ended on release");
+    }
+
+    #[test]
+    fn a_frame_bar_gets_the_auto_repeat_broadcast() {
+        let mut window = window_with_frame_bar();
+        let mut down = mouse(EventType::MouseDown, 29, 8);
+        window.handle_event(&mut down);
+        std::thread::sleep(std::time::Duration::from_millis(600));
+        let mut e = Event::broadcast(crate::core::command::CM_MOUSE_AUTO_REPEAT);
+        window.handle_event(&mut e);
+        assert!(bar_value(&mut window) > 51, "the held arrow repeated");
     }
 }
