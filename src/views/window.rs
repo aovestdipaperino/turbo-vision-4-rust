@@ -486,9 +486,8 @@ impl Window {
     /// Set focus to a specific child by index
     /// Matches Borland: owner->setCurrent(this, normalSelect)
     pub fn set_focus_to_child(&mut self, index: usize) {
-        // Clear focus from all children first
-        self.interior.clear_all_focus();
-        // Set focus to the specified child (updates both focused index and focus state)
+        // Moves the focus and broadcasts the change, so the old child's
+        // label goes dark (Borland: TGroup::setCurrent).
         self.interior.set_focus_to(index);
     }
 
@@ -892,12 +891,15 @@ pub trait WindowLike: GroupLike {
             Window::disable_window_commands();
         }
 
-        // Propagate focus to the interior group
-        // When the window gets focus, set focus on its first focusable child
+        // Pass the focus to the interior's current view and back, telling
+        // the interior's children, so a label linked to that view lights and
+        // goes dark with the window. The current view is kept while the
+        // window is inactive, so reactivating it focuses the same field.
+        // Matches Borland: TGroup::setState(sfFocused) -> current->setState.
         if focused {
-            self.window_mut().interior.set_initial_focus();
+            self.window_mut().interior.restore_focus();
         } else {
-            self.window_mut().interior.clear_all_focus();
+            self.window_mut().interior.release_focus();
         }
     }
 
@@ -1673,5 +1675,157 @@ mod tests {
         mv.mouse.buttons = 0;
         window.handle_event(&mut mv);
         assert_eq!(bar_value(&mut window), before);
+    }
+
+    // --- Labels follow the focus across window (de)activation -----------
+
+    use crate::views::input_line::InputLine;
+    use crate::views::label::Label;
+
+    /// A window with `n` fields, each with a label on its left, on rows 1,
+    /// 3, 5, ... of the interior. Returns the label handles.
+    fn labelled_window(
+        bounds: Rect,
+        n: usize,
+    ) -> (Window, Vec<crate::views::handle::Handle<Label>>) {
+        let mut window = Window::new(bounds, "Fields");
+        let mut labels = Vec::new();
+        for i in 0..n {
+            let y = 1 + 2 * i as i16;
+            let field = window.add_typed(InputLine::new(Rect::new(12, y, 30, y + 1), 10));
+            let mut label = Label::new(Rect::new(1, y, 10, y + 1), "~F~ield:");
+            label.set_link(field.id());
+            labels.push(window.add_typed(label));
+        }
+        (window, labels)
+    }
+
+    fn lit(
+        app: &mut crate::app::Application,
+        id: crate::views::view::ViewId,
+        labels: &[crate::views::handle::Handle<Label>],
+    ) -> Vec<bool> {
+        let window = app
+            .desktop
+            .child_by_id_mut(id)
+            .unwrap()
+            .as_any_mut()
+            .downcast_mut::<Window>()
+            .unwrap();
+        labels
+            .iter()
+            .map(|&h| window.get(h).unwrap().is_lit())
+            .collect()
+    }
+
+    fn click(app: &mut crate::app::Application, x: i16, y: i16) {
+        use crate::core::event::MB_LEFT_BUTTON;
+        let p = Point::new(x, y);
+        app.step(
+            &mut (),
+            Some(Event::mouse(EventType::MouseDown, p, MB_LEFT_BUTTON, false)),
+        );
+        app.step(&mut (), Some(Event::mouse(EventType::MouseUp, p, 0, false)));
+    }
+
+    #[test]
+    fn only_the_focused_fields_label_is_lit_after_tab_and_clicks() {
+        // Matches Borland: TView::setState(sfFocused) tells the owner, and
+        // each TLabel lights only while its link holds the focus.
+        let mut app =
+            crate::app::Application::with_terminal(crate::test_util::test_terminal(60, 24));
+        let (window, labels) = labelled_window(Rect::new(2, 2, 50, 12), 3);
+        let id = app.desktop.add(window);
+        assert_eq!(lit(&mut app, id, &labels), [true, false, false]);
+        app.step(&mut (), Some(Event::keyboard(crate::core::event::KB_TAB)));
+        assert_eq!(lit(&mut app, id, &labels), [false, true, false]);
+        // Field 3: interior row 5, column 15; the interior starts one cell
+        // inside the window's corner, and the desktop below the menu row.
+        let d = app.desktop.bounds().a;
+        click(&mut app, d.x + 2 + 1 + 15, d.y + 2 + 1 + 5);
+        assert_eq!(lit(&mut app, id, &labels), [false, false, true]);
+        // An empty spot in the same window changes nothing.
+        click(&mut app, d.x + 2 + 1 + 40, d.y + 2 + 1 + 7);
+        assert_eq!(lit(&mut app, id, &labels), [false, false, true]);
+    }
+
+    #[test]
+    fn a_reactivated_window_keeps_its_focused_field_and_label() {
+        // Matches Borland: TGroup::setState(sfFocused) passes the focus to
+        // `current` and back, so an inactive window's labels go dark and
+        // its current view is the one focused again on reactivation.
+        let mut app =
+            crate::app::Application::with_terminal(crate::test_util::test_terminal(80, 24));
+        let (window, labels) = labelled_window(Rect::new(2, 2, 50, 12), 3);
+        let id = app.desktop.add(window);
+        app.step(&mut (), Some(Event::keyboard(crate::core::event::KB_TAB)));
+        assert_eq!(lit(&mut app, id, &labels), [false, true, false]);
+
+        // Another window takes over: every label of the first goes dark.
+        app.desktop
+            .add(Window::new(Rect::new(40, 10, 70, 20), "Other"));
+        assert_eq!(lit(&mut app, id, &labels), [false, false, false]);
+
+        // Back to the first window: field 2 again, and only its label.
+        app.step(&mut (), Some(Event::command(crate::core::command::CM_NEXT)));
+        assert_eq!(lit(&mut app, id, &labels), [false, true, false]);
+
+        // Clicking the other window and then this one does the same.
+        let d = app.desktop.bounds().a;
+        click(&mut app, d.x + 60, d.y + 15);
+        assert_eq!(lit(&mut app, id, &labels), [false, false, false]);
+        click(&mut app, d.x + 2 + 1 + 30, d.y + 2 + 1 + 7);
+        assert_eq!(lit(&mut app, id, &labels), [false, true, false]);
+    }
+
+    #[test]
+    fn labels_in_a_nested_page_follow_window_activation() {
+        use crate::views::tabbed_pane::TabbedPane;
+        let mut app =
+            crate::app::Application::with_terminal(crate::test_util::test_terminal(80, 24));
+        let mut window = Window::new(Rect::new(2, 2, 50, 14), "Pane");
+        let mut pane = TabbedPane::new(Rect::new(0, 0, 46, 10));
+        let mut page = Group::new(pane.page_area());
+        let mut label_ids = Vec::new();
+        for i in 0..2 {
+            let y = 1 + 2 * i as i16;
+            let field = page.add(InputLine::new(Rect::new(12, y, 30, y + 1), 10));
+            let mut label = Label::new(Rect::new(1, y, 10, y + 1), "~F~ield:");
+            label.set_link(field);
+            label_ids.push(page.add(label));
+        }
+        pane.add_page("~O~ne", page);
+        let pane = window.add_typed(pane);
+        let id = app.desktop.add(window);
+        let page_lit = |app: &mut crate::app::Application| -> Vec<bool> {
+            let window = app
+                .desktop
+                .child_by_id_mut(id)
+                .unwrap()
+                .as_any_mut()
+                .downcast_mut::<Window>()
+                .unwrap();
+            let page = window.get_mut(pane).unwrap().page_mut(0).unwrap();
+            label_ids
+                .iter()
+                .map(|&l| {
+                    page.child_by_id(l)
+                        .unwrap()
+                        .as_any()
+                        .downcast_ref::<Label>()
+                        .unwrap()
+                        .is_lit()
+                })
+                .collect()
+        };
+        assert_eq!(page_lit(&mut app), [true, false]);
+        app.step(&mut (), Some(Event::keyboard(crate::core::event::KB_TAB)));
+        assert_eq!(page_lit(&mut app), [false, true]);
+
+        app.desktop
+            .add(Window::new(Rect::new(50, 14, 78, 22), "Other"));
+        assert_eq!(page_lit(&mut app), [false, false]);
+        app.step(&mut (), Some(Event::command(crate::core::command::CM_NEXT)));
+        assert_eq!(page_lit(&mut app), [false, true]);
     }
 }

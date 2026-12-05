@@ -63,6 +63,12 @@ impl Label {
         self.error = error;
     }
 
+    /// Whether the label is drawn lit, i.e. its link holds the focus.
+    #[cfg(test)]
+    pub(crate) fn is_lit(&self) -> bool {
+        self.light
+    }
+
     /// Whether the label is marked as naming an invalid field.
     pub fn is_error(&self) -> bool {
         self.error
@@ -124,7 +130,9 @@ impl View for Label {
         // Matches Borland: TLabel::handleEvent (cmReceivedFocus, cmReleasedFocus)
         if event.what == EventType::Broadcast
             && (event.command == CM_RECEIVED_FOCUS || event.command == CM_RELEASED_FOCUS)
-            && self.link == Some(ViewId::from_u16(event.key_code))
+            && self
+                .link
+                .is_some_and(|link| link.as_u16() == event.key_code)
         {
             self.light = event.command == CM_RECEIVED_FOCUS;
             // Broadcasts stay uncleared: other views may want them.
