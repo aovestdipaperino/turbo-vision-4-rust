@@ -19,6 +19,10 @@ pub struct Window {
     /// Direct children of window (positioned relative to window frame, not interior)
     /// Used for scrollbars and other frame-relative elements
     frame_children: Vec<Box<dyn View>>,
+    /// Parallel to `frame_children`: true for a child that is hidden, which
+    /// is neither drawn nor given events (Borland: a view without
+    /// `sfVisible`).
+    frame_hidden: Vec<bool>,
     /// Frame child that took a `MouseDown` and keeps getting the mouse until
     /// the button is released (a scroll bar thumb drag leaves its bounds)
     frame_capture: Option<usize>,
@@ -175,6 +179,7 @@ impl Window {
             frame,
             interior,
             frame_children: Vec::new(),
+            frame_hidden: Vec::new(),
             frame_capture: None,
             drag_offset: None,
             resize_start_size: None,
@@ -205,7 +210,24 @@ impl Window {
         // Bounds are window-relative and stay so; the palette chain is set up
         // during draw.
         self.frame_children.push(view);
+        self.frame_hidden.push(false);
         self.frame_children.len() - 1
+    }
+
+    /// Show or hide a frame child: a hidden one is neither drawn nor given
+    /// mouse events or broadcasts, so a scroll bar a window leaves off takes
+    /// no clicks. Matches Borland: `TView::show` / `hide` (`sfVisible`).
+    pub(crate) fn set_frame_child_visible(&mut self, index: usize, visible: bool) {
+        if let Some(hidden) = self.frame_hidden.get_mut(index) {
+            *hidden = !visible;
+            if !visible && self.frame_capture == Some(index) {
+                self.frame_capture = None;
+            }
+        }
+    }
+
+    fn frame_child_visible(&self, index: usize) -> bool {
+        !self.frame_hidden.get(index).copied().unwrap_or(false)
     }
 
     /// Route a mouse event to the frame child under it, or to the child that
@@ -251,10 +273,9 @@ impl Window {
         }
         let target = match self.frame_capture {
             Some(i) if i < self.frame_children.len() => Some(i),
-            _ => self
-                .frame_children
-                .iter()
-                .rposition(|c| c.bounds().contains(pos)),
+            _ => (0..self.frame_children.len()).rev().find(|&i| {
+                self.frame_child_visible(i) && self.frame_children[i].bounds().contains(pos)
+            }),
         };
         let Some(index) = target else {
             return false;
@@ -604,7 +625,11 @@ pub trait WindowLike: GroupLike {
         terminal.pop_origin();
 
         // Draw frame children (scrollbars, etc.) after interior so they appear on top
-        for child in &mut self.window_mut().frame_children {
+        let window = self.window_mut();
+        for (child, &hidden) in window.frame_children.iter_mut().zip(&window.frame_hidden) {
+            if hidden {
+                continue;
+            }
             child.set_palette_chain(Some(my_chain_node.clone()));
             terminal.push_origin(child.bounds().a);
             child.draw(terminal);
@@ -688,8 +713,11 @@ pub trait WindowLike: GroupLike {
             return;
         }
         if event.what == EventType::Broadcast {
-            for child in &mut self.window_mut().frame_children {
-                child.handle_event(event);
+            let window = self.window_mut();
+            for (child, &hidden) in window.frame_children.iter_mut().zip(&window.frame_hidden) {
+                if !hidden {
+                    child.handle_event(event);
+                }
             }
         }
 

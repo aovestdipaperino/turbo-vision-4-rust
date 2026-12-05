@@ -352,6 +352,15 @@ impl ScrollBar {
         self.repeat = Some((action, Instant::now() + REPEAT_DELAY));
     }
 
+    /// Make an armed repeat due now, as if the button had been held long
+    /// enough, so a test need not sleep.
+    #[cfg(test)]
+    pub(crate) fn make_repeat_due(&mut self) {
+        if let Some((action, _)) = self.repeat {
+            self.repeat = Some((action, Instant::now()));
+        }
+    }
+
     /// Fire any repeat that has come due. Called from the
     /// `CM_MOUSE_AUTO_REPEAT` broadcast the application sends while a button is
     /// held down.
