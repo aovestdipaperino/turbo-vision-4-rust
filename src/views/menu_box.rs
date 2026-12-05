@@ -85,12 +85,29 @@ impl MenuBox {
             height += 1;
         }
 
+        // Matches Borland: TMenuBox::getRect. The box is two columns wider
+        // than its frame, for the blank column outside each side.
+        let width = width + 2;
         Rect::new(
             position.x,
             position.y,
             position.x + width as i16,
             position.y + height as i16,
         )
+    }
+
+    /// The blank column on each side of a row. Matches Borland:
+    /// `TMenuBox::frameLine` (`moveBuf(0, ..., cNormal, 2)`).
+    fn draw_blank_edges(
+        terminal: &mut Terminal,
+        y: i16,
+        box_width: usize,
+        attr: crate::core::palette::Attr,
+    ) {
+        let mut blank = DrawBuffer::new(1);
+        blank.put_char(0, ' ', attr);
+        write_line_to_terminal(terminal, 0, y, &blank);
+        write_line_to_terminal(terminal, box_width as i16 - 1, y, &blank);
     }
 
     /// Get the command from the currently selected item
@@ -154,10 +171,10 @@ impl View for MenuBox {
     }
 
     fn draw(&mut self, terminal: &mut Terminal) {
-        let width = self.core.bounds.width_clamped() as usize;
+        let box_width = self.core.bounds.width_clamped() as usize;
         let height = self.core.bounds.height_clamped() as usize;
 
-        if height < 2 || width < 4 {
+        if height < 2 || box_width < 6 {
             return; // Too small to draw
         }
 
@@ -165,6 +182,10 @@ impl View for MenuBox {
             return;
         };
 
+        // Matches Borland: `TMenuBox::frameLine`. Column 0 and the last column
+        // are blank, so the frame is two columns narrower than the box and
+        // drawn one column in.
+        let width = box_width - 2;
         let normal_attr = self.map_color(MENU_NORMAL);
         let selected_attr = self.map_color(MENU_SELECTED);
         let disabled_attr = self.map_color(MENU_DISABLED);
@@ -177,7 +198,8 @@ impl View for MenuBox {
             buf.put_char(i, '─', normal_attr);
         }
         buf.put_char(width - 1, '┐', normal_attr);
-        write_line_to_terminal(terminal, 0, 0, &buf);
+        write_line_to_terminal(terminal, 1, 0, &buf);
+        Self::draw_blank_edges(terminal, 0, box_width, normal_attr);
 
         // Draw menu items
         let mut y = 1;
@@ -314,7 +336,8 @@ impl View for MenuBox {
                 }
             }
 
-            write_line_to_terminal(terminal, 0, y as i16, &buf);
+            write_line_to_terminal(terminal, 1, y as i16, &buf);
+            Self::draw_blank_edges(terminal, y as i16, box_width, normal_attr);
             y += 1;
         }
 
@@ -325,7 +348,8 @@ impl View for MenuBox {
             buf.put_char(i, '─', normal_attr);
         }
         buf.put_char(width - 1, '┘', normal_attr);
-        write_line_to_terminal(terminal, 0, y as i16, &buf);
+        write_line_to_terminal(terminal, 1, y as i16, &buf);
+        Self::draw_blank_edges(terminal, y as i16, box_width, normal_attr);
 
         // Draw shadow
         if self.core.state.contains(State::SHADOW) {
@@ -456,10 +480,11 @@ impl MenuViewer for MenuBox {
     fn get_item_rect(&self, item_index: usize) -> Rect {
         // Items start at y=1 (after top border)
         // Each item is 1 row tall
+        // Matches Borland: `TMenuBox::getItemRect`, Rect(2, y, size.x - 2, y + 1)
         Rect::new(
-            0,
+            2,
             1 + item_index as i16,
-            self.extent().b.x,
+            self.extent().b.x - 2,
             2 + item_index as i16,
         )
     }
@@ -490,7 +515,7 @@ mod tests {
     fn test_menubox_width_counts_characters() {
         let menu = MenuBuilder::new().item("~C~onfiguración", 100).build();
         let menubox = MenuBox::new(Point::new(0, 0), menu);
-        assert_eq!(menubox.bounds().width(), 13 + 6);
+        assert_eq!(menubox.bounds().width(), 13 + 6 + 2);
     }
 
     #[test]
@@ -594,5 +619,75 @@ mod tests {
         assert_eq!(menubox.current_item(), Some(1));
 
         assert_eq!(menubox.get_selected_command(), Some(101));
+    }
+
+    fn row_text(terminal: &Terminal, y: i16, w: i16) -> String {
+        (0..w)
+            .map(|x| terminal.read_cell(x, y).map_or('?', |c| c.ch))
+            .collect()
+    }
+
+    /// Matches Borland: `TMenuBox::frameLine` with frameChars
+    /// `" ┌─┐  └─┘  │ │  ├─┤ "`.
+    #[test]
+    fn box_has_blank_columns_outside_the_frame() {
+        let mut terminal = crate::test_util::test_terminal(40, 10);
+        let menu = MenuBuilder::new()
+            .item_key("~O~pen", 100, "F3")
+            .separator()
+            .item_key("E~x~it", 101, "Alt+X")
+            .build();
+        let mut menubox = MenuBox::new(Point::new(0, 0), menu);
+        crate::views::view::draw_child(&mut terminal, &mut menubox);
+        let w = menubox.bounds().width();
+
+        let top = row_text(&terminal, 0, w);
+        assert!(top.starts_with(" ┌─") && top.ends_with("─┐ "), "{top:?}");
+        let open = row_text(&terminal, 1, w);
+        assert!(
+            open.starts_with(" │ Open") && open.ends_with("F3 │ "),
+            "{open:?}"
+        );
+        let sep = row_text(&terminal, 2, w);
+        assert!(sep.starts_with(" ├─") && sep.ends_with("─┤ "), "{sep:?}");
+        let bottom = row_text(&terminal, 4, w);
+        assert!(
+            bottom.starts_with(" └─") && bottom.ends_with("─┘ "),
+            "{bottom:?}"
+        );
+        // Row 3 is not the selected item.
+        let normal = terminal.read_cell(2, 3).unwrap().attr;
+        assert_eq!(terminal.read_cell(0, 1).unwrap().attr, normal);
+        assert_eq!(terminal.read_cell(w - 1, 1).unwrap().attr, normal);
+    }
+
+    /// Matches Borland: `TMenuBox::getItemRect` is Rect(2, y, size.x - 2, y + 1).
+    #[test]
+    fn click_on_item_text_selects_it_and_blank_column_selects_nothing() {
+        let menu = MenuBuilder::new()
+            .item("Item 1", 100)
+            .item("Item 2", 101)
+            .build();
+        let mut menubox = MenuBox::new(Point::new(0, 0), menu);
+        let w = menubox.bounds().width();
+
+        for x in [0, 1, w - 2, w - 1] {
+            let mut e = Event::mouse(
+                EventType::MouseDown,
+                Point::new(x, 2),
+                MB_LEFT_BUTTON,
+                false,
+            );
+            menubox.handle_event(&mut e);
+            assert_eq!(menubox.current_item(), Some(0), "click at column {x}");
+        }
+        let mut e = Event::mouse(
+            EventType::MouseDown,
+            Point::new(3, 2),
+            MB_LEFT_BUTTON,
+            false,
+        );
+        menubox.handle_event(&mut e);
+        assert_eq!(menubox.current_item(), Some(1));
     }
 }

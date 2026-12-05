@@ -44,6 +44,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   earlier to keep the margin.
   The sorted list, directory list, file list and history viewer share one
   row drawing with it, as in Borland where all derive from `TListViewer`.
+- Menu boxes keep Borland's outer blank column: a dropdown and a submenu box
+  are two columns wider than their frame, with a blank column in the normal
+  menu colour outside each side, and only columns 2 to `width - 2` select an
+  item. The frame stays where it was on screen. Matches Borland:
+  `TMenuBox::frameLine`, `TMenuBox::getRect`, `TMenuBox::getItemRect`.
 
 ### Fixed
 - Views added with `Window::add_frame_child` (scroll bars on the frame) now
