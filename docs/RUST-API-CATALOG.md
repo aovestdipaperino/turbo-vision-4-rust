@@ -900,6 +900,7 @@ A titled single-line box drawn around related controls; it only draws (never foc
 - `refresh_items(&mut self)` - Re-read the item count after a provider's source changed length
 - `is_multi_select(&self) -> bool` / `set_multi_select(&mut self, multi: bool)` - Turn marking on or off
 - `marked_items(&self) -> Vec<usize>` / `marked_text(&self) -> Vec<String>` - Marked indices, or their text (owned)
+- `set_v_scroll_bar(&mut self, bar: Rc<RefCell<ScrollBar>>)` - Link a vertical scroll bar (also `ListBoxBuilder::v_scroll_bar`); add the same bar to the dialog with `Shared::new(bar.clone())`
 - `select_prev(&mut self)` - Select previous
 - `select_next(&mut self)` - Select next
 - `select_first(&mut self)` - Select first

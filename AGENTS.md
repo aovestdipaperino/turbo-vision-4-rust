@@ -264,7 +264,7 @@ for, how to create it, and how to use its value. Most views also have a
 
 | Component | Module | Use it for | Create / use |
 |-----------|--------|------------|--------------|
-| `ListBox` | `views::listbox` | A scrolling list of strings; single or multiple selection. | `ListBox::new(rect, CM_ON_SELECT)`, `set_items(vec)`, `get_selected_item()`; large lists: `set_provider(..)` |
+| `ListBox` | `views::listbox` | A scrolling list of strings; single or multiple selection. | `ListBox::new(rect, CM_ON_SELECT)`, `set_items(vec)`, `get_selected_item()`; large lists: `set_provider(..)`; `set_v_scroll_bar(bar)` links a `ScrollBar` |
 | `SortedListBox` | `views::sorted_listbox` | A sorted list with type-to-search. | `SortedListBox::new(rect, cmd)`, `set_items(vec)` |
 | `ListViewer`, `ListViewerState` | `views::list_viewer` | The shared base of list views. | implement for a list of your own |
 | `Table`, `Column`, `Align`, `RowProvider` | `views::table` | Rows and columns with a header; frozen rows and columns; rows on demand. | `Table::new(rect, CM_ON_SELECT)`, `set_columns(vec![Column::new("Name", 20)])`, `set_rows(..)` or `set_provider(..)`; `selected_row()` |

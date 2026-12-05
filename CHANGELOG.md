@@ -14,6 +14,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `set_focus_to`, `focus_by_view_id` or removal. The view id travels in
   `event.key_code` (decode with `ViewId::from_u16`). Matches Borland:
   `TView::setState(sfFocused)`.
+- `ListBox::set_v_scroll_bar` and `ListBoxBuilder::v_scroll_bar` link a
+  vertical `ScrollBar` (add the same bar to the dialog with
+  `Shared::new(bar.clone())`). The bar's range is `0..count-1`, its page step is
+  one page minus a row, and its value follows the focused item; moving the bar
+  focuses its value. Matches Borland: `TListViewer(bounds, numCols, hScrollBar,
+  vScrollBar)`.
 
 ### Changed
 - `Label` draws its text from the second column, as `TLabel` did, and lights
