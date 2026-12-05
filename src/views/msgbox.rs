@@ -447,8 +447,10 @@ fn input_dialog(
     let label_width = label_bounds.width();
     dialog.add(Label::new(label_bounds, label));
 
-    // Add input line, right after the label's own trailing margin column
-    let input_x = label_x + label_width;
+    // Add input line one column after the label, so a blank cell of the
+    // dialog separates the prompt from the field (Borland: inputBox puts
+    // the label at 2..3+len and the input line at 4+len).
+    let input_x = label_x + label_width + 1;
     let input_width = (bounds.width() - input_x - 3).min(max_length as i16 + 2);
     let input_bounds = Rect::new(input_x, 2, input_x + input_width, 3);
     let mut input = InputLine::new(input_bounds, max_length);
@@ -709,12 +711,26 @@ mod tests {
             assert_eq!(input_box(&mut app, "Input", label, "", 20), None);
             let shown: String = label.chars().filter(|&c| c != '~').collect();
             let rows = screen(&app);
-            let row = rows
+            let y = rows
                 .iter()
-                .find(|r| r.contains(&shown))
+                .position(|r| r.contains(&shown))
                 .unwrap_or_else(|| panic!("the whole prompt {shown:?}: {rows:#?}"));
-            let end = row.find(&shown).unwrap() + shown.len();
-            assert!(row[end..].contains(' '), "room before the field: {row:?}");
+            let row = &rows[y];
+            // Columns, not bytes: the frame characters are multi-byte.
+            let start = row[..row.find(&shown).unwrap()].chars().count() as i16;
+            let end = start + shown.chars().count() as i16;
+            let cell = |x: i16| app.terminal.read_cell(x, y as i16).unwrap();
+            assert_eq!(cell(end).ch, ' ', "a blank cell after the prompt: {row:?}");
+            assert_eq!(
+                cell(end).attr,
+                cell(end - 1).attr,
+                "the blank is the label's margin, not the field: {row:?}"
+            );
+            assert_ne!(
+                cell(end + 1).attr,
+                cell(end).attr,
+                "the field starts right after the blank: {row:?}"
+            );
         }
     }
 
