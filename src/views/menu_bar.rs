@@ -947,4 +947,32 @@ mod tests {
         let row = row_text(&terminal, 2, 0, 30);
         assert!(row.ends_with("┐ "), "{row:?}");
     }
+
+    /// A drop-down wider than the screen gets a negative origin, as in
+    /// Borland: it draws clipped, without panicking, and clicks still hit
+    /// the items where they are drawn.
+    #[test]
+    fn a_drop_down_wider_than_the_screen_is_clipped_on_the_left() {
+        let mut terminal = crate::test_util::test_terminal(20, 10);
+        let mut bar = make_menu_bar();
+        bar.set_bounds(Rect::new(0, 0, 20, 1));
+        crate::views::view::draw_child(&mut terminal, &mut bar);
+        bar.open_menu(0);
+        crate::views::view::draw_child(&mut terminal, &mut bar);
+        let w = MenuBar::dropdown_width(&bar.submenus[0].menu) as i16;
+        assert!(w > 20);
+        let rect = bar.get_item_rect(1);
+        assert_eq!(rect.b.x, 20 - 2, "the box ends at the screen edge");
+        assert_eq!(rect.a.x, 20 - w + 2);
+        let row = row_text(&terminal, 2, 0, 20);
+        assert!(row.ends_with("Ctrl+O │ "), "{row:?}");
+        let mut e = Event::mouse(
+            EventType::MouseDown,
+            Point::new(5, 3),
+            MB_LEFT_BUTTON,
+            false,
+        );
+        bar.handle_event(&mut e);
+        assert_eq!(bar.menu_state.current, Some(1));
+    }
 }
