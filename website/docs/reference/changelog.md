@@ -15,6 +15,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `event.key_code` (decode with `ViewId::from_u16`). Matches Borland:
   `TView::setState(sfFocused)`.
 
+### Changed
+- `Label` draws its text from the second column, as `TLabel` did, and lights
+  while its linked view has the focus. Matches Borland: `TLabel::draw`.
+
 ## [4.2.0] - 2026-11-27
 
 ### Added

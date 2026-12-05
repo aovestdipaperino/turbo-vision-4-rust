@@ -47,6 +47,7 @@ pub const CLUSTER_DISABLED: u8 = 5; // Disabled item (Borland cpCluster position
 pub const LABEL_NORMAL: u8 = 1; // Normal label text
 pub const LABEL_SELECTED: u8 = 2; // Selected label
 pub const LABEL_SHORTCUT: u8 = 3; // Shortcut letter
+pub const LABEL_SHORTCUT_SELECTED: u8 = 4; // Shortcut letter of a lit label
 
 // StaticText palette indices (maps to CP_STATIC_TEXT)
 pub const STATIC_TEXT_NORMAL: u8 = 1; // Normal static text
