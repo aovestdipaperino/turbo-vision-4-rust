@@ -114,7 +114,9 @@ impl Dialog {
         self.window.set_resizable(resizable);
     }
 
-    /// Show or hide the dialog's close icon (Borland: wfClose).
+    /// Whether the dialog can be closed (Borland: `wfClose`): its close icon
+    /// and its answer to `CM_CLOSE`; Esc still cancels it. See
+    /// [`Window::set_closeable`](crate::views::window::Window::set_closeable).
     pub fn set_closeable(&mut self, closeable: bool) {
         self.window.set_closeable(closeable);
     }
@@ -544,8 +546,9 @@ impl DialogBuilder {
         self
     }
 
-    /// Sets whether the dialog shows a close icon (default: true; Borland's
-    /// `wfClose`).
+    /// Sets whether the dialog can be closed (default: true; Borland's
+    /// `wfClose`): the close icon and an answer to `CM_CLOSE`. See
+    /// [`Window::set_closeable`](crate::views::window::Window::set_closeable).
     #[must_use]
     pub fn closeable(mut self, closeable: bool) -> Self {
         self.closeable = closeable;

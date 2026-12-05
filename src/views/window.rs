@@ -306,8 +306,9 @@ impl Window {
     }
 
     /// Enable the commands this window answers while it is the selected
-    /// window: `CM_NEXT`, `CM_PREV`, `CM_RESIZE` (every window can be moved)
-    /// and `CM_CLOSE` always, `CM_ZOOM` when the window can zoom.
+    /// window: `CM_NEXT`, `CM_PREV` and `CM_RESIZE` (every window can be
+    /// moved), `CM_CLOSE` when the window can close and `CM_ZOOM` when it can
+    /// zoom.
     ///
     /// Matches Borland: `TWindow::setState(sfSelected)` ->
     /// enableCommands(windowCommands), with the set built from the window's
@@ -316,8 +317,13 @@ impl Window {
     pub fn enable_window_commands(&self) {
         use crate::core::command::{CM_NEXT, CM_PREV, CM_RESIZE, CM_ZOOM};
         use crate::core::command_set::{disable_command, enable_command};
-        for cmd in [CM_NEXT, CM_PREV, CM_RESIZE, CM_CLOSE] {
+        for cmd in [CM_NEXT, CM_PREV, CM_RESIZE] {
             enable_command(cmd);
+        }
+        if self.frame.is_closeable() {
+            enable_command(CM_CLOSE);
+        } else {
+            disable_command(CM_CLOSE);
         }
         if self.frame.is_zoomable() {
             enable_command(CM_ZOOM);
@@ -342,7 +348,11 @@ impl Window {
         self.frame.set_zoomable(zoomable);
     }
 
-    /// Show or hide the frame's close icon (Borland: wfClose).
+    /// Whether the window can be closed (Borland: `wfClose`): it shows the
+    /// close icon, `CM_CLOSE` is enabled while it is selected, and it answers
+    /// `CM_CLOSE`. A window that cannot close ignores `CM_CLOSE` (Alt+F3, a
+    /// menu item or the status line), and so does a modal one: Esc still
+    /// cancels it.
     pub fn set_closeable(&mut self, closeable: bool) {
         self.frame.set_closeable(closeable);
     }
@@ -837,8 +847,13 @@ pub trait WindowLike: GroupLike {
         }
 
         // Handle CM_CLOSE command (Borland: twindow.cc TWindow::handleEvent ~118-132)
-        // Frame generates CM_CLOSE on close-button MouseUp.
-        if event.what == EventType::Command && event.command == CM_CLOSE {
+        // Frame generates CM_CLOSE on close-button MouseUp. Only a window
+        // that can close answers it (Borland: `flags & wfClose`); otherwise
+        // it goes on, uncleared, like any command nobody handles.
+        if event.what == EventType::Command
+            && event.command == CM_CLOSE
+            && self.window().frame.is_closeable()
+        {
             if self.state().contains(State::MODAL) {
                 // Modal: end_modal with CM_CANCEL (Borland converts cmClose → cmCancel)
                 self.end_modal(CM_CANCEL);
@@ -1242,8 +1257,9 @@ impl WindowBuilder {
         self
     }
 
-    /// Sets whether the window shows a close icon (default: true; Borland's
-    /// `wfClose`).
+    /// Sets whether the window can be closed (default: true; Borland's
+    /// `wfClose`): the close icon, `CM_CLOSE` enabled while it is selected,
+    /// and an answer to `CM_CLOSE`. See [`Window::set_closeable`].
     #[must_use]
     pub fn closeable(mut self, closeable: bool) -> Self {
         self.closeable = closeable;

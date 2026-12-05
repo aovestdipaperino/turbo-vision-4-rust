@@ -101,7 +101,8 @@ impl Frame {
         self.closeable
     }
 
-    /// Show or hide the close icon (matches Borland's wfClose flag).
+    /// Show or hide the close icon (matches Borland's wfClose flag). The
+    /// owning window reads it to decide whether it answers `CM_CLOSE`.
     ///
     /// Matches Borland: `TFrame::draw` draws the close icon only
     /// `if (owner->flags & wfClose)`. Without it the three cells show the

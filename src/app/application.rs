@@ -2793,6 +2793,43 @@ mod window_key_tests {
     }
 
     #[test]
+    fn a_window_that_is_not_closeable_ignores_alt_f3_and_cm_close() {
+        // Matches Borland: TWindow::setState enables cmClose only with
+        // wfClose, and TWindow::handleEvent ignores cmClose without it.
+        let mut app = app();
+        let mut window = Window::new(Rect::new(1, 1, 30, 10), "Fixed");
+        window.set_closeable(false);
+        let id = app.desktop.add(window);
+        assert!(
+            !command_set::command_enabled(CM_CLOSE),
+            "selecting it does not enable CM_CLOSE"
+        );
+        press(&mut app, KB_ALT_F3, KeyModifiers::empty());
+        assert!(!is_closed(&app, id), "Alt+F3 leaves it open");
+        app.step(&mut (), Some(Event::command(CM_CLOSE)));
+        assert!(!is_closed(&app, id), "a CM_CLOSE command leaves it open");
+
+        // A modal one is not cancelled by CM_CLOSE either.
+        let mut modal = Window::new(Rect::new(1, 1, 30, 10), "Modal");
+        modal.set_closeable(false);
+        modal.set_state(modal.state() | State::MODAL);
+        let mut close = Event::command(CM_CLOSE);
+        modal.handle_event(&mut close);
+        assert_eq!(close.what, EventType::Command, "left for the owner");
+        assert_eq!(
+            crate::views::group::GroupLike::end_state(&modal),
+            0,
+            "the modal loop goes on"
+        );
+
+        // A closeable window still closes.
+        let other = app.desktop.add(Window::new(Rect::new(5, 5, 35, 15), "W"));
+        assert!(command_set::command_enabled(CM_CLOSE));
+        press(&mut app, KB_ALT_F3, KeyModifiers::empty());
+        assert!(is_closed(&app, other), "Alt+F3 closes a closeable window");
+    }
+
+    #[test]
     fn a_status_line_alt_f3_item_closes_the_window() {
         use crate::core::status_data::StatusItemBuilder;
         let mut app = app();
