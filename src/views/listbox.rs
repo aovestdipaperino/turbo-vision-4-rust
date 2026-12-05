@@ -84,6 +84,10 @@ pub struct ListBox {
     anchor: usize,
     /// Linked vertical scroll bar, if any.
     v_scroll_bar: Option<Rc<RefCell<ScrollBar>>>,
+    /// The bar value the list last pushed (as the bar clamped it). The list
+    /// pulls only a value that differs, i.e. one the bar got by itself, so a
+    /// focus change made through `ListViewer` is not reverted.
+    bar_pushed: std::cell::Cell<Option<i32>>,
 }
 
 impl ListBox {
@@ -103,6 +107,7 @@ impl ListBox {
             marked: BTreeSet::new(),
             anchor: 0,
             v_scroll_bar: None,
+            bar_pushed: std::cell::Cell::new(None),
         }
     }
 
@@ -124,12 +129,14 @@ impl ListBox {
             let rows = i32::from(self.core.bounds.height_clamped());
             let last = (self.list_state.range as i32 - 1).max(0);
             let focused = self.list_state.focused.map_or(0, |f| f as i32);
-            bar.borrow_mut()
-                .set_params(focused, 0, last, (rows - 1).max(1), 1);
+            let mut bar = bar.borrow_mut();
+            bar.set_params(focused, 0, last, (rows - 1).max(1), 1);
+            self.bar_pushed.set(Some(bar.get_value()));
         }
     }
 
-    /// If the bar was moved, focus its value (clamped).
+    /// If the bar was moved by itself (its value is not the one the list last
+    /// pushed), focus its value (clamped).
     /// Matches Borland: `cmScrollBarChanged` in `TListViewer::handleEvent`
     fn pull_from_bar(&mut self) {
         let Some(bar) = &self.v_scroll_bar else {
@@ -137,7 +144,7 @@ impl ListBox {
         };
         let value = bar.borrow().get_value();
         let count = self.item_count();
-        if count == 0 || self.list_state.focused.map(|f| f as i32) == Some(value) {
+        if count == 0 || self.bar_pushed.get() == Some(value) {
             return;
         }
         let index = (value.max(0) as usize).min(count - 1);
@@ -465,6 +472,8 @@ impl View for ListBox {
 
     fn draw(&mut self, terminal: &mut Terminal) {
         self.pull_from_bar();
+        // The bar follows a focus change made through `ListViewer`.
+        self.sync_bar();
         let width = self.core.bounds.width_clamped() as usize;
         let height = self.core.bounds.height_clamped() as usize;
 
@@ -631,11 +640,37 @@ mod tests {
         let (mut list, bar) = barred(20);
         list.set_selection(7);
         assert_eq!(bar.borrow().get_value(), 7);
-        // A click on the bar changes its value; the list follows.
+        // A click on the bar changes its value; the list follows. The list
+        // polls the bar on every event and draw, so the broadcast only
+        // stands in for "some event comes next".
         bar.borrow_mut().set_value(12);
         list.handle_event(&mut Event::broadcast(
             crate::core::command::CM_SCROLLBAR_CHANGED,
         ));
+        assert_eq!(list.get_selection(), Some(12));
+    }
+
+    /// A focus change made through the `ListViewer` trait does not touch the
+    /// bar, so the list must not take the bar's old value back: it pulls only
+    /// a value the bar got from elsewhere, and the bar then follows the list.
+    #[test]
+    fn a_list_viewer_focus_change_is_not_reverted_by_the_bar() {
+        use crate::views::list_viewer::ListViewer;
+        let (mut list, bar) = barred(20);
+        list.set_focused_item(Some(9));
+        let mut term = crate::test_util::test_terminal(20, 5);
+        list.draw(&mut term);
+        assert_eq!(list.get_selection(), Some(9));
+        assert_eq!(bar.borrow().get_value(), 9, "the bar follows the list");
+
+        list.select_item(4);
+        list.handle_event(&mut Event::keyboard(crate::core::event::KB_TAB));
+        assert_eq!(list.get_selection(), Some(4));
+        assert_eq!(bar.borrow().get_value(), 4);
+
+        // A bar moved by its own clicks still moves the list.
+        bar.borrow_mut().set_value(12);
+        list.draw(&mut term);
         assert_eq!(list.get_selection(), Some(12));
     }
 
@@ -676,6 +711,7 @@ mod tests {
     #[test]
     fn a_bar_value_past_the_end_is_clamped_and_an_empty_list_ignores_it() {
         let (mut list, bar) = barred(3);
+        // The list polls the bar on any event; the broadcast is just one.
         bar.borrow_mut().set_params(2, 0, 50, 1, 1);
         list.handle_event(&mut Event::broadcast(
             crate::core::command::CM_SCROLLBAR_CHANGED,
