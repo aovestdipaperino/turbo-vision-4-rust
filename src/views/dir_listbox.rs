@@ -318,26 +318,23 @@ impl View for DirListBox {
 
         for y in 0..height {
             let item_idx = self.list_state.top_item + y;
-
-            let (text, color) = if item_idx < self.entries.len() {
-                let text = self.get_text(item_idx, width);
+            let row = (item_idx < self.entries.len()).then(|| {
                 let is_selected = self.is_focused() && Some(item_idx) == self.list_state.focused;
                 let color = if is_selected {
                     color_selected
                 } else {
                     color_normal
                 };
-                (text, color)
-            } else {
-                (String::new(), color_normal)
-            };
-
-            // Pad with spaces to fill width - all chars drawn with same color
-            let padded = format!("{text:width$}");
-
-            for (x, ch) in padded.chars().take(width).enumerate() {
-                terminal.write_cell(x as i16, y as i16, crate::core::draw::Cell::new(ch, color));
-            }
+                (self.get_text(item_idx, width), color)
+            });
+            super::list_viewer::draw_list_row(
+                terminal,
+                y as i16,
+                width,
+                row.as_ref().map(|(t, c)| ("", t.as_str(), *c)),
+                color_normal,
+                y == 0 && self.entries.is_empty(),
+            );
         }
     }
 

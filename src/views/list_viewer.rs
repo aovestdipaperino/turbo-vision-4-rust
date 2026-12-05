@@ -19,10 +19,13 @@
 // Rust composition:
 //   View trait + ListViewer trait → ListBox (embeds ListViewerState)
 
-use super::view::View;
+use super::view::{View, write_line_to_terminal};
+use crate::core::draw::DrawBuffer;
 use crate::core::event::{
     Event, EventType, KB_DOWN, KB_END, KB_ENTER, KB_HOME, KB_PGDN, KB_PGUP, KB_UP, MB_LEFT_BUTTON,
 };
+use crate::core::palette::Attr;
+use crate::terminal::Terminal;
 
 /// State management for list viewer components
 ///
@@ -348,6 +351,43 @@ pub trait ListViewer: View {
             _ => false,
         }
     }
+}
+
+/// Draws one row of a list, the way every `TListViewer` descendant does.
+///
+/// `row` is `Some((mark, text, color))` for an item and `None` past the last
+/// item. The text starts one cell after `mark` (which is drawn at column 0)
+/// and is cut to fit. `show_empty` makes a `None` row show the localized
+/// `list-empty` text instead of blanks, for row 0 of a list with no items.
+/// Matches Borland: `TListViewer::draw` (`curCol + 1`, `emptyText`).
+pub(crate) fn draw_list_row(
+    terminal: &mut Terminal,
+    y: i16,
+    width: usize,
+    row: Option<(&str, &str, Attr)>,
+    color_normal: Attr,
+    show_empty: bool,
+) {
+    let mut buf = DrawBuffer::new(width);
+    if let Some((mark, text, color)) = row {
+        buf.move_char(0, ' ', color, width);
+        buf.move_str(0, mark, color);
+        let at = mark.chars().count() + 1;
+        if at < width {
+            let text: String = text.chars().take(width - at).collect();
+            buf.move_str(at, &text, color);
+        }
+    } else {
+        buf.move_char(0, ' ', color_normal, width);
+        if show_empty {
+            let text: String = crate::i18n::tr("list-empty")
+                .chars()
+                .take(width.saturating_sub(1))
+                .collect();
+            buf.move_str(1, &text, color_normal);
+        }
+    }
+    write_line_to_terminal(terminal, 0, y, &buf);
 }
 
 #[cfg(test)]

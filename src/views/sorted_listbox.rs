@@ -259,8 +259,7 @@ impl View for SortedListBox {
     }
 
     fn draw(&mut self, terminal: &mut Terminal) {
-        use super::view::write_line_to_terminal;
-        use crate::core::draw::DrawBuffer;
+        use super::list_viewer::draw_list_row;
 
         let width = self.core.bounds.width_clamped() as usize;
         let height = self.core.bounds.height_clamped() as usize;
@@ -278,31 +277,23 @@ impl View for SortedListBox {
 
         // Draw visible items
         for i in 0..height {
-            let mut buf = DrawBuffer::new(width);
             let item_idx = self.list_state.top_item + i;
-
-            if item_idx < self.items.len() {
-                let is_selected = Some(item_idx) == self.list_state.focused;
-                let color = if is_selected {
+            let row = self.items.get(item_idx).map(|text| {
+                let color = if Some(item_idx) == self.list_state.focused {
                     color_selected
                 } else {
                     color_normal
                 };
-
-                let text = &self.items[item_idx];
-                buf.move_str(0, text, color);
-
-                // Fill rest of line with spaces
-                let text_len = text.len();
-                if text_len < width {
-                    buf.move_char(text_len, ' ', color, width - text_len);
-                }
-            } else {
-                // Empty line
-                buf.move_char(0, ' ', color_normal, width);
-            }
-
-            write_line_to_terminal(terminal, 0, i as i16, &buf);
+                ("", text.as_str(), color)
+            });
+            draw_list_row(
+                terminal,
+                i as i16,
+                width,
+                row,
+                color_normal,
+                i == 0 && self.items.is_empty(),
+            );
         }
     }
 
@@ -429,6 +420,27 @@ impl Default for SortedListBoxBuilder {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn row(term: &Terminal, y: i16, n: i16) -> String {
+        (0..n).map(|x| term.read_cell(x, y).unwrap().ch).collect()
+    }
+
+    #[test]
+    fn items_start_on_the_second_column() {
+        let mut list = SortedListBox::new(Rect::new(0, 0, 10, 3), 1);
+        list.set_items(vec!["one".into(), "two".into()]);
+        let mut t = crate::test_util::test_terminal(10, 3);
+        list.draw(&mut t);
+        assert_eq!(row(&t, 0, 5), " one ");
+    }
+
+    #[test]
+    fn an_empty_list_says_so() {
+        let mut list = SortedListBox::new(Rect::new(0, 0, 10, 3), 1);
+        let mut t = crate::test_util::test_terminal(10, 3);
+        list.draw(&mut t);
+        assert_eq!(row(&t, 0, 8), " <empty>");
+    }
 
     #[test]
     fn test_sorted_listbox_creation() {

@@ -272,27 +272,26 @@ impl View for FileList {
 
         self.list_state.set_range(self.files.len());
 
+        let normal = crate::core::palette::colors::LISTBOX_NORMAL;
         for y in 0..height {
             let item_idx = self.list_state.top_item + y;
-
-            let (text, color) = if item_idx < self.files.len() {
-                let text = self.get_text(item_idx, width);
+            let row = (item_idx < self.files.len()).then(|| {
                 let is_focused = self.is_focused() && Some(item_idx) == self.list_state.focused;
                 let color = if is_focused {
                     crate::core::palette::colors::LISTBOX_FOCUSED
                 } else {
-                    crate::core::palette::colors::LISTBOX_NORMAL
+                    normal
                 };
-                (text, color)
-            } else {
-                (String::new(), crate::core::palette::colors::LISTBOX_NORMAL)
-            };
-
-            let padded = format!("{text:width$}");
-
-            for (x, ch) in padded.chars().take(width).enumerate() {
-                terminal.write_cell(x as i16, y as i16, crate::core::draw::Cell::new(ch, color));
-            }
+                (self.get_text(item_idx, width), color)
+            });
+            super::list_viewer::draw_list_row(
+                terminal,
+                y as i16,
+                width,
+                row.as_ref().map(|(t, c)| ("", t.as_str(), *c)),
+                normal,
+                y == 0 && self.files.is_empty(),
+            );
         }
     }
 

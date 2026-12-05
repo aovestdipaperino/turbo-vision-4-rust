@@ -8,10 +8,9 @@
 //! and [`ListBox::marked_items`] reports them in order. The focus keeps moving
 //! as it always did, so the two never fight.
 
-use super::list_viewer::{ListViewer, ListViewerState};
-use super::view::{View, ViewCore, write_line_to_terminal};
+use super::list_viewer::{ListViewer, ListViewerState, draw_list_row};
+use super::view::{View, ViewCore};
 use crate::core::command::CommandId;
-use crate::core::draw::DrawBuffer;
 use crate::core::event::{Event, EventType, KB_ENTER, MB_LEFT_BUTTON};
 use crate::core::geometry::Rect;
 use crate::core::palette::{LISTBOX_FOCUSED, LISTBOX_NORMAL, LISTBOX_SELECTED};
@@ -324,62 +323,32 @@ impl View for ListBox {
 
         // Draw visible items
         for i in 0..height {
-            let mut buf = DrawBuffer::new(width);
             let item_idx = self.list_state.top_item + i;
-
-            if item_idx < self.items.len() {
-                let is_focused_row = Some(item_idx) == self.list_state.focused;
-                let color = if is_focused_row {
+            let row = (item_idx < self.items.len()).then(|| {
+                let color = if Some(item_idx) == self.list_state.focused {
                     color_selected
                 } else {
                     color_normal
                 };
-
-                buf.move_char(0, ' ', color, width);
-
                 // With multi-select on, every row carries a two-cell mark
                 // column so the text stays aligned whether marked or not.
-                let text_at = if self.multi_select {
-                    let mark = if self.is_marked(item_idx) {
-                        MARK_ON
-                    } else {
-                        MARK_OFF
-                    };
-                    buf.move_str(0, mark, color);
-                    MARK_OFF.len()
+                let mark = if !self.multi_select {
+                    ""
+                } else if self.is_marked(item_idx) {
+                    MARK_ON
                 } else {
-                    0
+                    MARK_OFF
                 };
-
-                // Matches Borland: TListViewer::draw writes the text at
-                // curCol + 1, leaving a one-cell margin.
-                let text_at = text_at + 1;
-                if text_at < width {
-                    let room = width - text_at;
-                    let text: String = self
-                        .items
-                        .get(item_idx)
-                        .unwrap_or_default()
-                        .chars()
-                        .take(room)
-                        .collect();
-                    buf.move_str(text_at, &text, color);
-                }
-            } else {
-                // Empty line
-                buf.move_char(0, ' ', color_normal, width);
-                // Matches Borland: TListViewer::draw shows emptyText on the
-                // first row, in the normal colour, when the list has no items.
-                if i == 0 && self.items.len() == 0 {
-                    let text: String = crate::i18n::tr("list-empty")
-                        .chars()
-                        .take(width.saturating_sub(1))
-                        .collect();
-                    buf.move_str(1, &text, color_normal);
-                }
-            }
-
-            write_line_to_terminal(terminal, 0, i as i16, &buf);
+                (mark, self.items.get(item_idx).unwrap_or_default(), color)
+            });
+            draw_list_row(
+                terminal,
+                i as i16,
+                width,
+                row.as_ref().map(|(m, t, c)| (*m, t.as_str(), *c)),
+                color_normal,
+                i == 0 && self.items.len() == 0,
+            );
         }
     }
 

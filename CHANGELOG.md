@@ -23,6 +23,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   an empty list shows `<empty>` (`list-empty`, translated in es and ca) on its
   first row. Matches Borland: `TListViewer::draw`. A long item is cut one cell
   earlier to keep the margin.
+  The sorted list, directory list, file list and history viewer share one
+  row drawing with it, as in Borland where all derive from `TListViewer`.
 
 ## [4.2.0] - 2026-11-27
 
