@@ -225,6 +225,28 @@ fn put_menu_text(
     }
 }
 
+/// The rectangle of a menu box `width` by `height` whose top-left corner is
+/// wanted at `origin`, moved back inside `(0, 0)..limit` on each axis where
+/// it would pass the far edge.
+///
+/// Matches Borland: `TMenuBox::getRect`
+/// (`if (r.a.x + w < r.b.x) r.b.x = r.a.x + w; else r.a.x = r.b.x - w;`,
+/// and the same for `y`), where `r.b` is the owner's size.
+pub(crate) fn menu_box_rect(origin: Point, width: i16, height: i16, limit: Point) -> Rect {
+    let mut r = Rect::new(origin.x, origin.y, limit.x, limit.y);
+    if r.a.x + width < r.b.x {
+        r.b.x = r.a.x + width;
+    } else {
+        r.a.x = r.b.x - width;
+    }
+    if r.a.y + height < r.b.y {
+        r.b.y = r.a.y + height;
+    } else {
+        r.a.y = r.b.y - height;
+    }
+    r
+}
+
 /// `MenuBox` - Popup menu container
 ///
 /// Displays a vertical menu with borders, shadows, and selection highlighting.
@@ -240,7 +262,10 @@ impl MenuBox {
     ///
     /// Matches Borland: TMenuBox(bounds, menu, parentMenu)
     ///
-    /// The bounds will be adjusted to fit the menu content.
+    /// The bounds will be adjusted to fit the menu content: `position` is the
+    /// box's top-left corner (its blank column; the frame is one column in).
+    /// [`execute`](Self::execute) moves the box back on screen where it would
+    /// pass the right or bottom edge, as Borland's `TMenuBox::getRect`.
     pub fn new(position: Point, menu: Menu) -> Self {
         // Calculate required size for menu
         let bounds = Self::calculate_bounds(position, &menu);
@@ -284,6 +309,15 @@ impl MenuBox {
     /// Returns the selected command, or 0 if cancelled. The cursor is hidden
     /// while the menu is up and put back when it closes.
     pub fn execute(&mut self, terminal: &mut Terminal) -> CommandId {
+        // Keep the box on screen (Borland: TMenuBox::getRect against the
+        // owner's size, here the whole screen).
+        let (width, height) = terminal.size();
+        self.core.bounds = menu_box_rect(
+            self.core.bounds.a,
+            self.core.bounds.width(),
+            self.core.bounds.height(),
+            Point::new(width, height),
+        );
         terminal.with_cursor_hidden(|terminal| self.run(terminal))
     }
 
@@ -690,5 +724,28 @@ mod tests {
         );
         menubox.handle_event(&mut e);
         assert_eq!(menubox.current_item(), Some(1));
+    }
+
+    /// Matches Borland: `TMenuBox::getRect` moves a box that would pass the
+    /// owner's right or bottom edge back on screen.
+    #[test]
+    fn execute_keeps_the_box_on_screen() {
+        let mut terminal = crate::test_util::test_terminal(30, 10);
+        let menu = MenuBuilder::new()
+            .item_key("~O~pen", 100, "F3")
+            .item_key("E~x~it", 101, "Alt+X")
+            .build();
+        let mut menubox = MenuBox::new(Point::new(25, 8), menu);
+        let w = menubox.bounds().width();
+        terminal
+            .event_injector()
+            .send(Event::keyboard(crate::core::event::KB_ESC))
+            .unwrap();
+        assert_eq!(menubox.execute(&mut terminal), 0);
+        assert_eq!(menubox.bounds(), Rect::new(30 - w, 10 - 4, 30, 10));
+        let top: String = (30 - w..30)
+            .map(|x| terminal.read_cell(x, 6).map_or('?', |c| c.ch))
+            .collect();
+        assert!(top.starts_with(" ┌─") && top.ends_with("─┐ "), "{top:?}");
     }
 }
