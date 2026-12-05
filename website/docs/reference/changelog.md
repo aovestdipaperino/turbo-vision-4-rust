@@ -19,6 +19,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `Label` draws its text from the second column, as `TLabel` did, and lights
   while its linked view has the focus. Matches Borland: `TLabel::draw`. The
   input, go to line and file dialogs no longer pad their labels by hand.
+- `ListBox` draws its items from the second column, as `TListViewer` did, and
+  an empty list shows `<empty>` (`list-empty`, translated in es and ca) on its
+  first row. Matches Borland: `TListViewer::draw`. A long item is cut one cell
+  earlier to keep the margin.
 
 ## [4.2.0] - 2026-11-27
 

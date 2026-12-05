@@ -17,6 +17,10 @@ msgbox-confirm = Confirmació
 msgbox-about = Quant a
 msgbox-message = Missatge
 
+## Llistes
+
+list-empty = <buit>
+
 ## Cerca, Substitueix i Vés a la línia
 
 find-label = Ce~r~ca:

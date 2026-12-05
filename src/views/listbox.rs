@@ -351,6 +351,9 @@ impl View for ListBox {
                     0
                 };
 
+                // Matches Borland: TListViewer::draw writes the text at
+                // curCol + 1, leaving a one-cell margin.
+                let text_at = text_at + 1;
                 if text_at < width {
                     let room = width - text_at;
                     let text: String = self
@@ -365,6 +368,15 @@ impl View for ListBox {
             } else {
                 // Empty line
                 buf.move_char(0, ' ', color_normal, width);
+                // Matches Borland: TListViewer::draw shows emptyText on the
+                // first row, in the normal colour, when the list has no items.
+                if i == 0 && self.items.len() == 0 {
+                    let text: String = crate::i18n::tr("list-empty")
+                        .chars()
+                        .take(width.saturating_sub(1))
+                        .collect();
+                    buf.move_str(1, &text, color_normal);
+                }
             }
 
             write_line_to_terminal(terminal, 0, i as i16, &buf);
@@ -555,6 +567,48 @@ impl Default for ListBoxBuilder {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn row(term: &Terminal, y: i16, n: i16) -> String {
+        (0..n).map(|x| term.read_cell(x, y).unwrap().ch).collect()
+    }
+
+    #[test]
+    fn items_start_on_the_second_column() {
+        let mut list = ListBox::new(Rect::new(0, 0, 10, 3), 1);
+        list.set_items(vec!["one".into(), "two".into()]);
+        let mut t = crate::test_util::test_terminal(10, 3);
+        list.draw(&mut t);
+        assert_eq!(row(&t, 0, 5), " one ");
+        assert_eq!(row(&t, 1, 5), " two ");
+    }
+
+    #[test]
+    fn an_empty_list_says_so() {
+        let mut list = ListBox::new(Rect::new(0, 0, 10, 3), 1);
+        let mut t = crate::test_util::test_terminal(10, 3);
+        list.draw(&mut t);
+        assert_eq!(row(&t, 0, 8), " <empty>");
+        assert_eq!(row(&t, 1, 8), "        ");
+    }
+
+    #[test]
+    fn a_long_item_is_cut_before_the_last_column() {
+        let mut list = ListBox::new(Rect::new(0, 0, 6, 1), 1);
+        list.set_items(vec!["abcdefgh".into()]);
+        let mut t = crate::test_util::test_terminal(6, 1);
+        list.draw(&mut t);
+        assert_eq!(row(&t, 0, 6), " abcde");
+    }
+
+    #[test]
+    fn multi_select_text_follows_the_mark_column() {
+        let mut list = ListBox::new(Rect::new(0, 0, 10, 1), 1);
+        list.set_multi_select(true);
+        list.set_items(vec!["one".into()]);
+        let mut t = crate::test_util::test_terminal(10, 1);
+        list.draw(&mut t);
+        assert_eq!(row(&t, 0, 7), "   one ");
+    }
 
     #[test]
     fn test_listbox_creation() {
@@ -816,7 +870,7 @@ mod tests {
         lb.draw(&mut term);
         let shown = (0..5).any(|y| {
             let line: String = (0..20).map(|x| term.read_cell(x, y).unwrap().ch).collect();
-            line.trim_end() == "Item 999999"
+            line.trim_end() == " Item 999999"
         });
         assert!(shown);
     }

@@ -22,6 +22,10 @@ msgbox-confirm = Confirm
 msgbox-about = About
 msgbox-message = Message
 
+## Lists
+
+list-empty = <empty>
+
 ## Find, Replace and Go to line
 
 find-label = ~F~ind:

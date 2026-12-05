@@ -17,6 +17,10 @@ msgbox-confirm = Confirmar
 msgbox-about = Acerca de
 msgbox-message = Mensaje
 
+## Listas
+
+list-empty = <vacío>
+
 ## Buscar, Reemplazar e Ir a la línea
 
 find-label = ~B~uscar:
