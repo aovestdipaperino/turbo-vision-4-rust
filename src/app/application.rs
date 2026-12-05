@@ -26,7 +26,7 @@ use std::time::Duration;
 
 /// Handle returned by [`Application::add_overlay_widget`], used to take the
 /// widget out again with [`Application::remove_overlay_widget`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct OverlayId(u32);
 
 pub struct Application {
