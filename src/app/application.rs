@@ -24,6 +24,11 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;
 
+/// Handle returned by [`Application::add_overlay_widget`], used to take the
+/// widget out again with [`Application::remove_overlay_widget`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct OverlayId(u32);
+
 pub struct Application {
     pub terminal: Terminal,
     pub menu_bar: Option<MenuBar>,
@@ -37,7 +42,9 @@ pub struct Application {
     /// Overlay widgets that need idle processing and are drawn on top of everything
     /// These widgets continue to animate even during modal dialogs
     /// Matches Borland: `TProgram::idle()` continues running during `execView()`
-    pub(crate) overlay_widgets: Vec<Box<dyn View>>,
+    pub(crate) overlay_widgets: Vec<(OverlayId, Box<dyn View>)>,
+    /// Next value handed out as an [`OverlayId`].
+    next_overlay_id: u32,
     // Note: Command set is now stored in thread-local static (command_set module)
     // This matches Borland's architecture where TView::curCommandSet is static
     /// Help file for F1 context-sensitive help
@@ -191,6 +198,7 @@ impl Application {
             current_help_ctx: 0,
             mouse_held: false,
             overlay_widgets: Vec::new(),
+            next_overlay_id: 0,
             help_file: None,
             help_context: HelpContext::new(),
             driver,
@@ -282,8 +290,20 @@ impl Application {
     /// app.add_overlay_widget(widget);
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
-    pub fn add_overlay_widget<V: View + 'static>(&mut self, widget: V) {
-        self.overlay_widgets.push(Box::new(widget));
+    pub fn add_overlay_widget<V: View + 'static>(&mut self, widget: V) -> OverlayId {
+        let id = OverlayId(self.next_overlay_id);
+        self.next_overlay_id += 1;
+        self.overlay_widgets.push((id, Box::new(widget)));
+        id
+    }
+
+    /// Remove an overlay widget added with [`add_overlay_widget`](Self::add_overlay_widget)
+    /// and hand it back, or `None` if `id` is not (or no longer) in the app.
+    /// The widget disappears at the next redraw.
+    pub fn remove_overlay_widget(&mut self, id: OverlayId) -> Option<Box<dyn View>> {
+        let i = self.overlay_widgets.iter().position(|(o, _)| *o == id)?;
+        self.needs_redraw = true;
+        Some(self.overlay_widgets.remove(i).1)
     }
 
     /// Update Desktop bounds to exclude menu bar and status line areas
@@ -595,7 +615,7 @@ impl Application {
             Self::draw_child(&mut self.terminal, view);
             // Overlay widgets keep animating during modal loops
             // (Borland: TProgram::idle() continues running during execView()).
-            for widget in &mut self.overlay_widgets {
+            for (_, widget) in &mut self.overlay_widgets {
                 Self::draw_child(&mut self.terminal, widget);
             }
             self.terminal.push_origin(view.bounds().a);
@@ -784,7 +804,7 @@ impl Application {
             // After idle, draw overlay widgets (animations) if any
             // Don't redraw everything, just flush overlay widget changes
             if !self.overlay_widgets.is_empty() {
-                for widget in &mut self.overlay_widgets {
+                for (_, widget) in &mut self.overlay_widgets {
                     widget.draw(&mut self.terminal);
                 }
                 let _ = self.terminal.flush();
@@ -822,7 +842,7 @@ impl Application {
 
         // Draw overlay widgets on top of everything
         // These continue to animate even during modal dialogs
-        for widget in &mut self.overlay_widgets {
+        for (_, widget) in &mut self.overlay_widgets {
             Self::draw_child(&mut self.terminal, widget);
         }
 
@@ -1364,7 +1384,7 @@ impl Application {
 
         // Update overlay widgets (animations, etc.)
         // These continue running even during modal dialogs
-        for widget in &mut self.overlay_widgets {
+        for (_, widget) in &mut self.overlay_widgets {
             widget.idle();
         }
 
@@ -1807,6 +1827,7 @@ mod resize_tests {
             needs_redraw: true,
             pending_event: None,
             overlay_widgets: Vec::new(),
+            next_overlay_id: 0,
             mouse_held: false,
             help_file: None,
             help_context: HelpContext::new(),
@@ -3019,6 +3040,48 @@ mod cursor_tests {
         fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
             self
         }
+    }
+
+    /// An overlay that draws an `X` in the top-left cell.
+    struct Marker(crate::views::view::ViewCore);
+
+    impl View for Marker {
+        fn core(&self) -> &crate::views::view::ViewCore {
+            &self.0
+        }
+        fn core_mut(&mut self) -> &mut crate::views::view::ViewCore {
+            &mut self.0
+        }
+        fn draw(&mut self, terminal: &mut Terminal) {
+            let attr = crate::core::palette::Attr::from_u8(0x1F);
+            terminal.write_cell(0, 0, crate::core::draw::Cell::new('X', attr));
+        }
+        fn handle_event(&mut self, _: &mut Event) {}
+        fn get_palette(&self) -> Option<crate::core::palette::Palette> {
+            None
+        }
+        fn as_any(&self) -> &dyn std::any::Any {
+            self
+        }
+        fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
+            self
+        }
+    }
+
+    #[test]
+    fn a_removed_overlay_widget_stops_being_drawn() {
+        let (mut app, _) = app();
+        let id = app.add_overlay_widget(Marker(crate::views::view::ViewCore {
+            bounds: Rect::new(0, 0, 1, 1),
+            ..Default::default()
+        }));
+        app.draw();
+        assert_eq!(app.terminal.read_cell(0, 0).unwrap().ch, 'X');
+
+        assert!(app.remove_overlay_widget(id).is_some());
+        app.draw();
+        assert_ne!(app.terminal.read_cell(0, 0).unwrap().ch, 'X');
+        assert!(app.remove_overlay_widget(id).is_none());
     }
 
     #[test]

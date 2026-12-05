@@ -1965,7 +1965,8 @@ Application structure and event loop implementation.
 - `menu_is_open(&self) -> bool` - Whether the menu bar has a submenu dropped down.
 - `set_menu_bar(&mut self, menu_bar: MenuBar)`
 - `set_status_line(&mut self, status_line: StatusLine)`
-- `add_overlay_widget<V: View + 'static>(&mut self, widget: V)` - Add an overlay widget that needs idle processing and is drawn on top of everything These widgets continue to animate even during modal dialogs Matches Borland: TProgram::idle() continues running during execView()
+- `add_overlay_widget<V: View + 'static>(&mut self, widget: V) -> OverlayId` - Add an overlay widget that needs idle processing and is drawn on top of everything These widgets continue to animate even during modal dialogs Matches Borland: TProgram::idle() continues running during execView()
+- `remove_overlay_widget(&mut self, id: OverlayId) -> Option<Box<dyn View>>` - Remove an overlay widget added with `add_overlay_widget` and hand it back, or `None` if it is not (or no longer) in the app.
 - `needs_redraw(&mut self)` - Request a full redraw on the next frame Call this after changing the palette or other global settings
 - `handle_redraw(&mut self)` - Handle a full screen redraw (terminal resize, palette change, etc.).
 - `set_palette(&mut self, palette: Option<Vec<u8>>)` - Set a custom application palette and automatically trigger redraw if changed Pass None to reset to the default Borland palette

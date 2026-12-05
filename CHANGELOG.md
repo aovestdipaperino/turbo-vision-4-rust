@@ -8,6 +8,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- `Application::add_overlay_widget` now returns an `OverlayId`, and the new
+  `Application::remove_overlay_widget(id)` takes the widget out again and hands
+  it back (`None` if it is already gone). Existing callers that ignore the
+  return value are unaffected.
 - `Window::set_closeable(false)`, `Dialog::set_closeable`, `Frame::set_closeable`
   and `closeable(bool)` on `WindowBuilder` and `DialogBuilder` hide the close
   icon `[■]`: the three cells show the frame line and a click there is an
