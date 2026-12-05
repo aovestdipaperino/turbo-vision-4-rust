@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.3.0] - 2026-12-05
+
 ### Added
 - `Application::add_overlay_widget` now returns an `OverlayId` (`Copy`, `Eq`
   and `Hash`), and the new `Application::remove_overlay_widget(id)` takes the

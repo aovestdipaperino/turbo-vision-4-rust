@@ -5,6 +5,32 @@ in prose, newest first. If you are moving a project onto 4.0.0, work through
 [the 4.0 upgrade guide](reference/upgrading-4.0.md) instead: it is the same ground as an ordered
 checklist. Moving from 3.0.0 instead uses [the 3.0 upgrade guide](reference/upgrading.md).
 
+## 4.3.0 &mdash; December 2026
+
+This release brings the defaults closer to Borland's Turbo Vision 2.0, so a program ported from
+C++ looks like the original without hand-made adjustments.
+
+Labels draw from their second column and light up while the field they name has the focus, as
+`TLabel` did. Groups now broadcast `cmReleasedFocus` and `cmReceivedFocus` when the focus moves, so
+any view can follow it, and a window that loses the selection takes the focus from its fields and
+gives it back to the same one when it is selected again. Lists draw their items from the second
+column and show `<empty>` when they have none, and a `ListBox` can be linked to a vertical
+`ScrollBar` that follows and moves its focus. Views on a window's frame, such as an editor's scroll
+bars, now receive the mouse and the auto-repeat broadcast, so holding an arrow scrolls.
+
+Menu boxes keep `TMenuBox`'s blank column outside the frame and its widths, and are pulled back on
+screen near the edges. Modal dialogs and their shadows stop at the desktop, so they no longer cover
+the menu bar or the status line. The input box leaves a blank cell between its prompt and its field.
+
+A window or dialog can be made impossible to close with `set_closeable(false)`, as Borland's
+`wfClose`: no close icon, and Alt+F3 or a Close command leave it open. Overlay widgets can be
+removed again with the `OverlayId` that `add_overlay_widget` now returns.
+
+**Worth checking when you upgrade.** Menu boxes are a few columns wider and a drop-down opens one
+column further left, labels and list items moved one column right, and a reactivated window keeps
+its focused field. A call to `add_overlay_widget` used as the value of a closure or `match` arm
+needs a `;` now that it returns an id.
+
 ## 4.2.0 &mdash; November 2026
 
 This release is largely the work of [Antoni Aloy](https://github.com/aaloy): the translations below,

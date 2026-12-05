@@ -25,7 +25,13 @@ A Rust implementation of the classic Borland Turbo Vision text user interface fr
 Full documentation, user guide, tutorials and a side-by-side comparison with the original
 C++ application model live at **[tv.enzolombardi.net](https://tv.enzolombardi.net/)**.
 
-**Version 4.2.0 - PRODUCTION READY** ✅
+**Version 4.3.0 - PRODUCTION READY** ✅
+
+New in 4.3: labels, lists, menu boxes, the input box and modal dialogs draw and behave as
+Borland's Turbo Vision 2.0 by default (labels light with their focused field, lists keep their
+margin and say `<empty>`, menus keep `TMenuBox`'s outer column and stay on screen), plus windows
+that cannot be closed, list boxes linked to a scroll bar and removable overlay widgets. See
+[What's new](https://tv.enzolombardi.net/whats-new/).
 
 New in 4.2: translations (English, Spanish and Catalan built in, your own languages added with
 Project Fluent), contributed by [Antoni Aloy](https://github.com/aaloy). See
