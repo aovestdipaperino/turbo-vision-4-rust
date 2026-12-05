@@ -451,6 +451,8 @@ mod tests {
         });
 
         group.set_focus_to(0);
+        // Focusing the slider broadcasts cmReceivedFocus; not under test here.
+        seen.borrow_mut().clear();
 
         // MouseDown at x=7 (slider-local x=5, value 5).
         let mut down = Event::nothing();
