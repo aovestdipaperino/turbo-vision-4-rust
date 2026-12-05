@@ -31,6 +31,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   vScrollBar)`.
 
 ### Changed
+- Modal views run with `Application::execute_modal` (and so `Dialog::execute`)
+  and their shadows are clipped to the desktop, so they no longer cover the
+  menu bar or status line. Matches Borland: `TGroup::execView` makes the view a
+  desktop child.
 - `Label` draws its text from the second column, as `TLabel` did, and lights
   while its linked view has the focus. Matches Borland: `TLabel::draw`. The
   input, go to line and file dialogs no longer pad their labels by hand.

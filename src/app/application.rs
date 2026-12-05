@@ -612,7 +612,11 @@ impl Application {
             // on top: a view that is not on the desktop is a child of the
             // application here, so its bounds are screen coordinates.
             self.draw_chrome();
+            // The modal view is the desktop's in Borland (execView), so it and
+            // its shadow stop at the desktop's edges.
+            self.terminal.push_clip(self.desktop.bounds());
             Self::draw_child(&mut self.terminal, view);
+            self.terminal.pop_clip();
             // Overlay widgets keep animating during modal loops
             // (Borland: TProgram::idle() continues running during execView()).
             for (_, widget) in &mut self.overlay_widgets {
@@ -3273,6 +3277,42 @@ mod cursor_tests {
         let (x, y) = drawn_at(&app, "abc");
         assert!(x > 20 && y > 6, "drawn inside the dialog: {:?}", (x, y));
         assert_eq!(*cursor.lock().unwrap(), Some((x + 3, y)));
+    }
+
+    #[test]
+    fn a_modal_view_and_its_shadow_stop_at_the_desktop_edges() {
+        use crate::core::status_data::StatusItemBuilder;
+        let (mut app, _) = app();
+        app.set_status_line(StatusLine::new(
+            Rect::new(0, 24, 80, 25),
+            vec![
+                StatusItemBuilder::new()
+                    .text("~Alt+X~ Exit")
+                    .key("Alt+X")
+                    .command(CM_QUIT)
+                    .build(),
+            ],
+        ));
+        app.draw();
+        let row = |app: &Application, y: i16| -> Vec<_> {
+            (0..80)
+                .map(|x| app.terminal.read_cell(x, y).unwrap())
+                .collect()
+        };
+        let status_before = row(&app, 24);
+        let menu_before = row(&app, 0);
+
+        // Covers rows 1..24, so its shadow reaches row 24, the status line.
+        let mut dialog = Dialog::new(Rect::new(1, 1, 79, 24), "Big");
+        let mut seen = None;
+        app.execute_modal(&mut dialog, |app, _| {
+            seen = Some((row(app, 0), row(app, 24)));
+            ModalTick::End(CM_CANCEL)
+        });
+        let (menu, status) = seen.unwrap();
+        // Matches Borland: execView makes the dialog a desktop child.
+        assert_eq!(status, status_before, "status line untouched");
+        assert_eq!(menu, menu_before, "menu bar untouched");
     }
 
     /// Run a popup over a focused input line whose cursor is at `at`, with
