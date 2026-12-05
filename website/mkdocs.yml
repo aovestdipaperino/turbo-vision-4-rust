@@ -140,6 +140,12 @@ nav:
       - extensions/scroll-pane.md
       - extensions/autocomplete.md
       - extensions/dual-list.md
+      - extensions/forms.md
+      - extensions/classic.md
+      - Dialogs:
+          - extensions/dialog-designer.md
+          - extensions/dialog-tutorial.md
+          - extensions/dialog-json.md
       - extensions/csv.md
       - extensions/log.md
       - extensions/graphics.md
