@@ -326,6 +326,14 @@ impl ScrollBar {
             }
         }
     }
+    /// Test hook: make an armed repeat due now, as if the delay had passed.
+    #[cfg(test)]
+    pub(crate) fn make_repeat_due_for_test(&mut self) {
+        if let Some((action, _)) = self.repeat {
+            self.repeat = Some((action, Instant::now()));
+        }
+    }
+
     /// Apply one repeat step. Returns true when the value actually moved, so a
     /// repeat that has run into the end of the range can stop.
     fn apply(&mut self, action: RepeatAction) -> bool {

@@ -230,6 +230,25 @@ impl Window {
             return false;
         }
         let pos = event.mouse.pos;
+        // The window is only sent a release or a move that happens outside it
+        // while it drags or resizes, so a capture can outlive its button.
+        // A press always starts fresh; a move with no button held means the
+        // release was lost, so the captured child is told to let go.
+        if event.what == EventType::MouseDown {
+            self.frame_capture = None;
+        } else if event.what == EventType::MouseMove && event.mouse.buttons == 0 {
+            if let Some(i) = self.frame_capture.take() {
+                if let Some(child) = self.frame_children.get_mut(i) {
+                    let mut up = Event::nothing();
+                    up.what = EventType::MouseUp;
+                    up.mouse.pos = pos;
+                    let origin = child.bounds().a;
+                    up.mouse.pos.x -= origin.x;
+                    up.mouse.pos.y -= origin.y;
+                    child.handle_event(&mut up);
+                }
+            }
+        }
         let target = match self.frame_capture {
             Some(i) if i < self.frame_children.len() => Some(i),
             _ => self
@@ -1588,9 +1607,55 @@ mod tests {
         let mut window = window_with_frame_bar();
         let mut down = mouse(EventType::MouseDown, 29, 8);
         window.handle_event(&mut down);
-        std::thread::sleep(std::time::Duration::from_millis(600));
+        window
+            .get_frame_child_mut(0)
+            .and_then(|c| {
+                c.as_any_mut()
+                    .downcast_mut::<crate::views::scrollbar::ScrollBar>()
+            })
+            .unwrap()
+            .make_repeat_due_for_test();
         let mut e = Event::broadcast(crate::core::command::CM_MOUSE_AUTO_REPEAT);
         window.handle_event(&mut e);
         assert!(bar_value(&mut window) > 51, "the held arrow repeated");
+    }
+
+    #[test]
+    fn a_lost_release_does_not_capture_the_next_press() {
+        use crate::views::scrollbar::ScrollBar;
+        let mut window = window_with_frame_bar();
+        let mut second = ScrollBar::new_horizontal(Rect::new(1, 9, 20, 10));
+        second.set_params(5, 0, 10, 2, 1);
+        window.add_frame_child(Box::new(second));
+        // Thumb press on bar 0, release never delivered (pointer left the window).
+        let mut down = mouse(EventType::MouseDown, 29, 4);
+        window.handle_event(&mut down);
+        // Press on the second bar's right arrow must reach it.
+        let mut e = mouse(EventType::MouseDown, 19, 9);
+        window.handle_event(&mut e);
+        assert_eq!(e.what, EventType::Nothing, "the second bar took the press");
+        let v = window
+            .get_frame_child_mut(1)
+            .and_then(|c| c.as_any().downcast_ref::<ScrollBar>())
+            .map(ScrollBar::get_value)
+            .unwrap();
+        assert_eq!(v, 6);
+    }
+
+    #[test]
+    fn a_move_without_a_button_after_a_lost_release_leaves_the_thumb() {
+        let mut window = window_with_frame_bar();
+        let mut down = mouse(EventType::MouseDown, 29, 4);
+        window.handle_event(&mut down);
+        let before = bar_value(&mut window);
+        let mut mv = mouse(EventType::MouseMove, 29, 8);
+        mv.mouse.buttons = 0;
+        window.handle_event(&mut mv);
+        assert_eq!(bar_value(&mut window), before);
+        // A later move over the bar, still without a button, stays inert.
+        let mut mv = mouse(EventType::MouseMove, 29, 7);
+        mv.mouse.buttons = 0;
+        window.handle_event(&mut mv);
+        assert_eq!(bar_value(&mut window), before);
     }
 }
