@@ -217,7 +217,7 @@ impl TabbedPane {
         // control; the incoming one takes over.
         let focused = self.is_focused();
         if let Some(page) = self.active_page_mut() {
-            page.clear_all_focus();
+            page.release_focus();
         }
         self.active = index;
         if focused {
@@ -480,11 +480,13 @@ impl View for TabbedPane {
     /// swallows the focus itself.
     fn set_focus(&mut self, focused: bool) {
         self.set_state_flag(crate::core::state::State::FOCUSED, focused);
+        // The page keeps its current control while the pane is unfocused,
+        // and its labels follow (Borland: TGroup::setState(sfFocused)).
         if let Some(page) = self.active_page_mut() {
             if focused {
-                page.set_initial_focus();
+                page.restore_focus();
             } else {
-                page.clear_all_focus();
+                page.release_focus();
             }
         }
     }

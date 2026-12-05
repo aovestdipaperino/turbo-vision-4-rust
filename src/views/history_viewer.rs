@@ -80,8 +80,7 @@ impl View for HistoryViewer {
     }
 
     fn draw(&mut self, terminal: &mut Terminal) {
-        use super::view::write_line_to_terminal;
-        use crate::core::draw::DrawBuffer;
+        use super::list_viewer::draw_list_row;
 
         let width = self.core.bounds.width_clamped() as usize;
         let height = self.core.bounds.height_clamped() as usize;
@@ -102,31 +101,23 @@ impl View for HistoryViewer {
 
         // Draw visible items
         for i in 0..height {
-            let mut buf = DrawBuffer::new(width);
             let item_idx = self.list_state.top_item + i;
-
-            if item_idx < self.items.len() {
-                let is_selected = Some(item_idx) == self.list_state.focused;
-                let color = if is_selected {
+            let row = self.items.get(item_idx).map(|text| {
+                let color = if Some(item_idx) == self.list_state.focused {
                     color_selected
                 } else {
                     color_normal
                 };
-
-                let text = &self.items[item_idx];
-                buf.move_str(0, text, color);
-
-                // Fill rest of line with spaces
-                let text_len = text.chars().count();
-                if text_len < width {
-                    buf.move_char(text_len, ' ', color, width - text_len);
-                }
-            } else {
-                // Empty line
-                buf.move_char(0, ' ', color_normal, width);
-            }
-
-            write_line_to_terminal(terminal, 0, i as i16, &buf);
+                ("", text.as_str(), color)
+            });
+            draw_list_row(
+                terminal,
+                i as i16,
+                width,
+                row,
+                color_normal,
+                i == 0 && self.items.is_empty(),
+            );
         }
     }
 
@@ -218,6 +209,18 @@ mod tests {
     use super::*;
 
     #[test]
+    fn items_start_on_the_second_column() {
+        let _guard = crate::core::history::test_lock();
+        HistoryManager::clear_all();
+        HistoryManager::add(1, "abc".to_string());
+        let mut viewer = HistoryViewer::new(Rect::new(0, 0, 10, 3), 1);
+        let mut t = crate::test_util::test_terminal(10, 3);
+        viewer.draw(&mut t);
+        let row: String = (0..5).map(|x| t.read_cell(x, 0).unwrap().ch).collect();
+        assert_eq!(row, " abc ");
+    }
+
+    #[test]
     fn test_history_viewer_creation() {
         // Clear and add test data
         let _guard = crate::core::history::test_lock();
@@ -268,7 +271,7 @@ mod tests {
         let mut terminal = crate::test_util::test_terminal(20, 5);
         let mut viewer = HistoryViewer::new(Rect::new(0, 0, 10, 2), 3);
         crate::views::view::draw_child(&mut terminal, &mut viewer);
-        let after = terminal.read_cell(4, 0).unwrap();
+        let after = terminal.read_cell(5, 0).unwrap();
         let end = terminal.read_cell(9, 0).unwrap();
         assert_eq!(after.ch, ' ');
         assert_eq!(after.attr, end.attr, "the row is filled in one colour");

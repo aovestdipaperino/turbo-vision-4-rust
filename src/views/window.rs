@@ -19,6 +19,13 @@ pub struct Window {
     /// Direct children of window (positioned relative to window frame, not interior)
     /// Used for scrollbars and other frame-relative elements
     frame_children: Vec<Box<dyn View>>,
+    /// Parallel to `frame_children`: true for a child that is hidden, which
+    /// is neither drawn nor given events (Borland: a view without
+    /// `sfVisible`).
+    frame_hidden: Vec<bool>,
+    /// Frame child that took a `MouseDown` and keeps getting the mouse until
+    /// the button is released (a scroll bar thumb drag leaves its bounds)
+    frame_capture: Option<usize>,
     /// Drag start position (relative to mouse when drag started)
     drag_offset: Option<Point>,
     /// Resize start size (size when resize drag started)
@@ -172,6 +179,8 @@ impl Window {
             frame,
             interior,
             frame_children: Vec::new(),
+            frame_hidden: Vec::new(),
+            frame_capture: None,
             drag_offset: None,
             resize_start_size: None,
             min_size: Point::new(16, 6),
@@ -201,7 +210,91 @@ impl Window {
         // Bounds are window-relative and stay so; the palette chain is set up
         // during draw.
         self.frame_children.push(view);
+        self.frame_hidden.push(false);
         self.frame_children.len() - 1
+    }
+
+    /// Show or hide a frame child: a hidden one is neither drawn nor given
+    /// mouse events or broadcasts, so a scroll bar a window leaves off takes
+    /// no clicks. Matches Borland: `TView::show` / `hide` (`sfVisible`).
+    pub(crate) fn set_frame_child_visible(&mut self, index: usize, visible: bool) {
+        if let Some(hidden) = self.frame_hidden.get_mut(index) {
+            *hidden = !visible;
+            if !visible && self.frame_capture == Some(index) {
+                self.frame_capture = None;
+            }
+        }
+    }
+
+    fn frame_child_visible(&self, index: usize) -> bool {
+        !self.frame_hidden.get(index).copied().unwrap_or(false)
+    }
+
+    /// Route a mouse event to the frame child under it, or to the child that
+    /// captured the mouse. Returns true when the event was handled and the
+    /// window should stop. Positions are window-local on entry and on exit.
+    ///
+    /// Matches Borland: `TGroup::handleEvent` sends positional events to the
+    /// child under the pointer; a held button keeps its target (`dragView`
+    /// style capture) so a thumb drag survives leaving the bar.
+    fn frame_children_take_event(&mut self, event: &mut Event) -> bool {
+        if !matches!(
+            event.what,
+            EventType::MouseDown
+                | EventType::MouseUp
+                | EventType::MouseMove
+                | EventType::MouseAuto
+                | EventType::MouseWheelUp
+                | EventType::MouseWheelDown
+        ) || self.drag_offset.is_some()
+            || self.resize_start_size.is_some()
+        {
+            return false;
+        }
+        let pos = event.mouse.pos;
+        // The window is only sent a release or a move that happens outside it
+        // while it drags or resizes, so a capture can outlive its button.
+        // A press always starts fresh; a move with no button held means the
+        // release was lost, so the captured child is told to let go.
+        if event.what == EventType::MouseDown {
+            self.frame_capture = None;
+        } else if event.what == EventType::MouseMove && event.mouse.buttons == 0 {
+            if let Some(i) = self.frame_capture.take() {
+                if let Some(child) = self.frame_children.get_mut(i) {
+                    let mut up = Event::nothing();
+                    up.what = EventType::MouseUp;
+                    up.mouse.pos = pos;
+                    let origin = child.bounds().a;
+                    up.mouse.pos.x -= origin.x;
+                    up.mouse.pos.y -= origin.y;
+                    child.handle_event(&mut up);
+                }
+            }
+        }
+        let target = match self.frame_capture {
+            Some(i) if i < self.frame_children.len() => Some(i),
+            _ => (0..self.frame_children.len()).rev().find(|&i| {
+                self.frame_child_visible(i) && self.frame_children[i].bounds().contains(pos)
+            }),
+        };
+        let Some(index) = target else {
+            return false;
+        };
+        let what = event.what;
+        let child = &mut self.frame_children[index];
+        let origin = child.bounds().a;
+        event.mouse.pos.x -= origin.x;
+        event.mouse.pos.y -= origin.y;
+        child.handle_event(event);
+        event.mouse.pos = pos;
+        match what {
+            EventType::MouseDown if event.what == EventType::Nothing => {
+                self.frame_capture = Some(index);
+            }
+            EventType::MouseUp => self.frame_capture = None,
+            _ => {}
+        }
+        event.what == EventType::Nothing
     }
 
     /// Update a frame child's bounds (for use by subclasses during resize)
@@ -234,8 +327,9 @@ impl Window {
     }
 
     /// Enable the commands this window answers while it is the selected
-    /// window: `CM_NEXT`, `CM_PREV`, `CM_RESIZE` (every window can be moved)
-    /// and `CM_CLOSE` always, `CM_ZOOM` when the window can zoom.
+    /// window: `CM_NEXT`, `CM_PREV` and `CM_RESIZE` (every window can be
+    /// moved), `CM_CLOSE` when the window can close and `CM_ZOOM` when it can
+    /// zoom.
     ///
     /// Matches Borland: `TWindow::setState(sfSelected)` ->
     /// enableCommands(windowCommands), with the set built from the window's
@@ -244,8 +338,13 @@ impl Window {
     pub fn enable_window_commands(&self) {
         use crate::core::command::{CM_NEXT, CM_PREV, CM_RESIZE, CM_ZOOM};
         use crate::core::command_set::{disable_command, enable_command};
-        for cmd in [CM_NEXT, CM_PREV, CM_RESIZE, CM_CLOSE] {
+        for cmd in [CM_NEXT, CM_PREV, CM_RESIZE] {
             enable_command(cmd);
+        }
+        if self.frame.is_closeable() {
+            enable_command(CM_CLOSE);
+        } else {
+            disable_command(CM_CLOSE);
         }
         if self.frame.is_zoomable() {
             enable_command(CM_ZOOM);
@@ -268,6 +367,15 @@ impl Window {
     /// Show or hide the frame's zoom icon (Borland: wfZoom).
     pub fn set_zoomable(&mut self, zoomable: bool) {
         self.frame.set_zoomable(zoomable);
+    }
+
+    /// Whether the window can be closed (Borland: `wfClose`): it shows the
+    /// close icon, `CM_CLOSE` is enabled while it is selected, and it answers
+    /// `CM_CLOSE`. A window that cannot close ignores `CM_CLOSE` (Alt+F3, a
+    /// menu item or the status line), and so does a modal one: Esc still
+    /// cancels it.
+    pub fn set_closeable(&mut self, closeable: bool) {
+        self.frame.set_closeable(closeable);
     }
 
     /// Whether the window fills the extent a zoom would take it to.
@@ -409,9 +517,8 @@ impl Window {
     /// Set focus to a specific child by index
     /// Matches Borland: owner->setCurrent(this, normalSelect)
     pub fn set_focus_to_child(&mut self, index: usize) {
-        // Clear focus from all children first
-        self.interior.clear_all_focus();
-        // Set focus to the specified child (updates both focused index and focus state)
+        // Moves the focus and broadcasts the change, so the old child's
+        // label goes dark (Borland: TGroup::setCurrent).
         self.interior.set_focus_to(index);
     }
 
@@ -518,7 +625,11 @@ pub trait WindowLike: GroupLike {
         terminal.pop_origin();
 
         // Draw frame children (scrollbars, etc.) after interior so they appear on top
-        for child in &mut self.window_mut().frame_children {
+        let window = self.window_mut();
+        for (child, &hidden) in window.frame_children.iter_mut().zip(&window.frame_hidden) {
+            if hidden {
+                continue;
+            }
             child.set_palette_chain(Some(my_chain_node.clone()));
             terminal.push_origin(child.bounds().a);
             child.draw(terminal);
@@ -591,6 +702,22 @@ pub trait WindowLike: GroupLike {
                 self.set_bounds(b);
                 event.clear();
                 return;
+            }
+        }
+
+        // Frame children (scroll bars on the frame) are window children in
+        // Borland and get the clicks on them, in their own space. They come
+        // before the frame so a click on a frame scroll bar does not start a
+        // window drag or resize. Mouse positions here are window-local.
+        if self.window_mut().frame_children_take_event(event) {
+            return;
+        }
+        if event.what == EventType::Broadcast {
+            let window = self.window_mut();
+            for (child, &hidden) in window.frame_children.iter_mut().zip(&window.frame_hidden) {
+                if !hidden {
+                    child.handle_event(event);
+                }
             }
         }
 
@@ -748,8 +875,13 @@ pub trait WindowLike: GroupLike {
         }
 
         // Handle CM_CLOSE command (Borland: twindow.cc TWindow::handleEvent ~118-132)
-        // Frame generates CM_CLOSE on close-button MouseUp.
-        if event.what == EventType::Command && event.command == CM_CLOSE {
+        // Frame generates CM_CLOSE on close-button MouseUp. Only a window
+        // that can close answers it (Borland: `flags & wfClose`); otherwise
+        // it goes on, uncleared, like any command nobody handles.
+        if event.what == EventType::Command
+            && event.command == CM_CLOSE
+            && self.window().frame.is_closeable()
+        {
             if self.state().contains(State::MODAL) {
                 // Modal: end_modal with CM_CANCEL (Borland converts cmClose → cmCancel)
                 self.end_modal(CM_CANCEL);
@@ -802,12 +934,15 @@ pub trait WindowLike: GroupLike {
             Window::disable_window_commands();
         }
 
-        // Propagate focus to the interior group
-        // When the window gets focus, set focus on its first focusable child
+        // Pass the focus to the interior's current view and back, telling
+        // the interior's children, so a label linked to that view lights and
+        // goes dark with the window. The current view is kept while the
+        // window is inactive, so reactivating it focuses the same field.
+        // Matches Borland: TGroup::setState(sfFocused) -> current->setState.
         if focused {
-            self.window_mut().interior.set_initial_focus();
+            self.window_mut().interior.restore_focus();
         } else {
-            self.window_mut().interior.clear_all_focus();
+            self.window_mut().interior.release_focus();
         }
     }
 
@@ -1108,6 +1243,7 @@ pub struct WindowBuilder {
     bounds: Option<Rect>,
     title: Option<String>,
     resizable: bool,
+    closeable: bool,
     palette_type: WindowPaletteType,
     grow_mode: crate::core::state::GrowFlags,
 }
@@ -1119,6 +1255,7 @@ impl WindowBuilder {
             bounds: None,
             title: None,
             resizable: true, // Default to resizable (matches Borland TWindow with wfGrow)
+            closeable: true,
             palette_type: WindowPaletteType::Blue,
             // Deliberately not gfGrowAll — see the comment in Window::new_with_palette.
             grow_mode: crate::core::state::Grow::HI_X | crate::core::state::Grow::HI_Y,
@@ -1145,6 +1282,15 @@ impl WindowBuilder {
     #[must_use]
     pub fn resizable(mut self, resizable: bool) -> Self {
         self.resizable = resizable;
+        self
+    }
+
+    /// Sets whether the window can be closed (default: true; Borland's
+    /// `wfClose`): the close icon, `CM_CLOSE` enabled while it is selected,
+    /// and an answer to `CM_CLOSE`. See [`Window::set_closeable`].
+    #[must_use]
+    pub fn closeable(mut self, closeable: bool) -> Self {
+        self.closeable = closeable;
         self
     }
 
@@ -1192,6 +1338,7 @@ impl WindowBuilder {
         let mut window =
             Window::new_with_palette(bounds, &title, frame_palette, self.palette_type, resizable);
         window.set_grow_mode(self.grow_mode);
+        window.set_closeable(self.closeable);
         window
     }
 }
@@ -1443,5 +1590,286 @@ mod tests {
         let mut ev = Event::keyboard(KB_RIGHT);
         window.handle_event(&mut ev);
         assert_eq!(window.bounds(), original);
+    }
+
+    // --- Frame children get mouse events and broadcasts ------------------
+
+    fn window_with_frame_bar() -> Window {
+        use crate::views::scrollbar::ScrollBar;
+        let mut window = Window::new(Rect::new(5, 3, 35, 13), "Bar");
+        let mut bar = ScrollBar::new_vertical(Rect::new(29, 1, 30, 9));
+        bar.set_params(50, 0, 100, 10, 1);
+        bar.set_total(100);
+        window.add_frame_child(Box::new(bar));
+        window
+    }
+
+    fn bar_value(window: &mut Window) -> i32 {
+        window
+            .get_frame_child_mut(0)
+            .and_then(|c| {
+                c.as_any()
+                    .downcast_ref::<crate::views::scrollbar::ScrollBar>()
+            })
+            .map(crate::views::scrollbar::ScrollBar::get_value)
+            .unwrap()
+    }
+
+    fn mouse(what: EventType, x: i16, y: i16) -> Event {
+        let mut e = Event::nothing();
+        e.what = what;
+        e.mouse.buttons = crate::core::event::MB_LEFT_BUTTON;
+        e.mouse.pos = Point::new(x, y);
+        e
+    }
+
+    #[test]
+    fn a_click_on_a_frame_scroll_bar_reaches_the_bar() {
+        // Matches Borland: a scroll bar on the frame is an ordinary TWindow child.
+        let mut window = window_with_frame_bar();
+        // Window-local coordinates: the bottom arrow is the bar's last row.
+        let mut e = mouse(EventType::MouseDown, 29, 8);
+        window.handle_event(&mut e);
+        assert_eq!(bar_value(&mut window), 51);
+        assert_eq!(e.what, EventType::Nothing, "the click was taken");
+        assert_eq!(window.bounds().a, Point::new(5, 3));
+        assert!(!window.state().contains(State::DRAGGING));
+    }
+
+    #[test]
+    fn a_frame_bar_thumb_drag_continues_outside_its_bounds() {
+        let mut window = window_with_frame_bar();
+        // Thumb sits mid-track; press on it, then move and release far away.
+        let mut down = mouse(EventType::MouseDown, 29, 4);
+        window.handle_event(&mut down);
+        assert_eq!(down.what, EventType::Nothing);
+        let before = bar_value(&mut window);
+        let mut mv = mouse(EventType::MouseMove, 10, 8);
+        window.handle_event(&mut mv);
+        assert_ne!(
+            bar_value(&mut window),
+            before,
+            "the drag followed the pointer"
+        );
+        assert_eq!(
+            window.bounds().a,
+            Point::new(5, 3),
+            "the window did not move"
+        );
+        let mut up = mouse(EventType::MouseUp, 10, 8);
+        window.handle_event(&mut up);
+        let after = bar_value(&mut window);
+        let mut mv = mouse(EventType::MouseMove, 10, 1);
+        window.handle_event(&mut mv);
+        assert_eq!(bar_value(&mut window), after, "the drag ended on release");
+    }
+
+    #[test]
+    fn a_frame_bar_gets_the_auto_repeat_broadcast() {
+        let mut window = window_with_frame_bar();
+        let mut down = mouse(EventType::MouseDown, 29, 8);
+        window.handle_event(&mut down);
+        window
+            .get_frame_child_mut(0)
+            .and_then(|c| {
+                c.as_any_mut()
+                    .downcast_mut::<crate::views::scrollbar::ScrollBar>()
+            })
+            .unwrap()
+            .make_repeat_due_for_test();
+        let mut e = Event::broadcast(crate::core::command::CM_MOUSE_AUTO_REPEAT);
+        window.handle_event(&mut e);
+        assert!(bar_value(&mut window) > 51, "the held arrow repeated");
+    }
+
+    #[test]
+    fn a_lost_release_does_not_capture_the_next_press() {
+        use crate::views::scrollbar::ScrollBar;
+        let mut window = window_with_frame_bar();
+        let mut second = ScrollBar::new_horizontal(Rect::new(1, 9, 20, 10));
+        second.set_params(5, 0, 10, 2, 1);
+        window.add_frame_child(Box::new(second));
+        // Thumb press on bar 0, release never delivered (pointer left the window).
+        let mut down = mouse(EventType::MouseDown, 29, 4);
+        window.handle_event(&mut down);
+        // Press on the second bar's right arrow must reach it.
+        let mut e = mouse(EventType::MouseDown, 19, 9);
+        window.handle_event(&mut e);
+        assert_eq!(e.what, EventType::Nothing, "the second bar took the press");
+        let v = window
+            .get_frame_child_mut(1)
+            .and_then(|c| c.as_any().downcast_ref::<ScrollBar>())
+            .map(ScrollBar::get_value)
+            .unwrap();
+        assert_eq!(v, 6);
+    }
+
+    #[test]
+    fn a_move_without_a_button_after_a_lost_release_leaves_the_thumb() {
+        let mut window = window_with_frame_bar();
+        let mut down = mouse(EventType::MouseDown, 29, 4);
+        window.handle_event(&mut down);
+        let before = bar_value(&mut window);
+        let mut mv = mouse(EventType::MouseMove, 29, 8);
+        mv.mouse.buttons = 0;
+        window.handle_event(&mut mv);
+        assert_eq!(bar_value(&mut window), before);
+        // A later move over the bar, still without a button, stays inert.
+        let mut mv = mouse(EventType::MouseMove, 29, 7);
+        mv.mouse.buttons = 0;
+        window.handle_event(&mut mv);
+        assert_eq!(bar_value(&mut window), before);
+    }
+
+    // --- Labels follow the focus across window (de)activation -----------
+
+    use crate::views::input_line::InputLine;
+    use crate::views::label::Label;
+
+    /// A window with `n` fields, each with a label on its left, on rows 1,
+    /// 3, 5, ... of the interior. Returns the label handles.
+    fn labelled_window(
+        bounds: Rect,
+        n: usize,
+    ) -> (Window, Vec<crate::views::handle::Handle<Label>>) {
+        let mut window = Window::new(bounds, "Fields");
+        let mut labels = Vec::new();
+        for i in 0..n {
+            let y = 1 + 2 * i as i16;
+            let field = window.add_typed(InputLine::new(Rect::new(12, y, 30, y + 1), 10));
+            let mut label = Label::new(Rect::new(1, y, 10, y + 1), "~F~ield:");
+            label.set_link(field.id());
+            labels.push(window.add_typed(label));
+        }
+        (window, labels)
+    }
+
+    fn lit(
+        app: &mut crate::app::Application,
+        id: crate::views::view::ViewId,
+        labels: &[crate::views::handle::Handle<Label>],
+    ) -> Vec<bool> {
+        let window = app
+            .desktop
+            .child_by_id_mut(id)
+            .unwrap()
+            .as_any_mut()
+            .downcast_mut::<Window>()
+            .unwrap();
+        labels
+            .iter()
+            .map(|&h| window.get(h).unwrap().is_lit())
+            .collect()
+    }
+
+    fn click(app: &mut crate::app::Application, x: i16, y: i16) {
+        use crate::core::event::MB_LEFT_BUTTON;
+        let p = Point::new(x, y);
+        app.step(
+            &mut (),
+            Some(Event::mouse(EventType::MouseDown, p, MB_LEFT_BUTTON, false)),
+        );
+        app.step(&mut (), Some(Event::mouse(EventType::MouseUp, p, 0, false)));
+    }
+
+    #[test]
+    fn only_the_focused_fields_label_is_lit_after_tab_and_clicks() {
+        // Matches Borland: TView::setState(sfFocused) tells the owner, and
+        // each TLabel lights only while its link holds the focus.
+        let mut app =
+            crate::app::Application::with_terminal(crate::test_util::test_terminal(60, 24));
+        let (window, labels) = labelled_window(Rect::new(2, 2, 50, 12), 3);
+        let id = app.desktop.add(window);
+        assert_eq!(lit(&mut app, id, &labels), [true, false, false]);
+        app.step(&mut (), Some(Event::keyboard(crate::core::event::KB_TAB)));
+        assert_eq!(lit(&mut app, id, &labels), [false, true, false]);
+        // Field 3: interior row 5, column 15; the interior starts one cell
+        // inside the window's corner, and the desktop below the menu row.
+        let d = app.desktop.bounds().a;
+        click(&mut app, d.x + 2 + 1 + 15, d.y + 2 + 1 + 5);
+        assert_eq!(lit(&mut app, id, &labels), [false, false, true]);
+        // An empty spot in the same window changes nothing.
+        click(&mut app, d.x + 2 + 1 + 40, d.y + 2 + 1 + 7);
+        assert_eq!(lit(&mut app, id, &labels), [false, false, true]);
+    }
+
+    #[test]
+    fn a_reactivated_window_keeps_its_focused_field_and_label() {
+        // Matches Borland: TGroup::setState(sfFocused) passes the focus to
+        // `current` and back, so an inactive window's labels go dark and
+        // its current view is the one focused again on reactivation.
+        let mut app =
+            crate::app::Application::with_terminal(crate::test_util::test_terminal(80, 24));
+        let (window, labels) = labelled_window(Rect::new(2, 2, 50, 12), 3);
+        let id = app.desktop.add(window);
+        app.step(&mut (), Some(Event::keyboard(crate::core::event::KB_TAB)));
+        assert_eq!(lit(&mut app, id, &labels), [false, true, false]);
+
+        // Another window takes over: every label of the first goes dark.
+        app.desktop
+            .add(Window::new(Rect::new(40, 10, 70, 20), "Other"));
+        assert_eq!(lit(&mut app, id, &labels), [false, false, false]);
+
+        // Back to the first window: field 2 again, and only its label.
+        app.step(&mut (), Some(Event::command(crate::core::command::CM_NEXT)));
+        assert_eq!(lit(&mut app, id, &labels), [false, true, false]);
+
+        // Clicking the other window and then this one does the same.
+        let d = app.desktop.bounds().a;
+        click(&mut app, d.x + 60, d.y + 15);
+        assert_eq!(lit(&mut app, id, &labels), [false, false, false]);
+        click(&mut app, d.x + 2 + 1 + 30, d.y + 2 + 1 + 7);
+        assert_eq!(lit(&mut app, id, &labels), [false, true, false]);
+    }
+
+    #[test]
+    fn labels_in_a_nested_page_follow_window_activation() {
+        use crate::views::tabbed_pane::TabbedPane;
+        let mut app =
+            crate::app::Application::with_terminal(crate::test_util::test_terminal(80, 24));
+        let mut window = Window::new(Rect::new(2, 2, 50, 14), "Pane");
+        let mut pane = TabbedPane::new(Rect::new(0, 0, 46, 10));
+        let mut page = Group::new(pane.page_area());
+        let mut label_ids = Vec::new();
+        for i in 0..2 {
+            let y = 1 + 2 * i as i16;
+            let field = page.add(InputLine::new(Rect::new(12, y, 30, y + 1), 10));
+            let mut label = Label::new(Rect::new(1, y, 10, y + 1), "~F~ield:");
+            label.set_link(field);
+            label_ids.push(page.add(label));
+        }
+        pane.add_page("~O~ne", page);
+        let pane = window.add_typed(pane);
+        let id = app.desktop.add(window);
+        let page_lit = |app: &mut crate::app::Application| -> Vec<bool> {
+            let window = app
+                .desktop
+                .child_by_id_mut(id)
+                .unwrap()
+                .as_any_mut()
+                .downcast_mut::<Window>()
+                .unwrap();
+            let page = window.get_mut(pane).unwrap().page_mut(0).unwrap();
+            label_ids
+                .iter()
+                .map(|&l| {
+                    page.child_by_id(l)
+                        .unwrap()
+                        .as_any()
+                        .downcast_ref::<Label>()
+                        .unwrap()
+                        .is_lit()
+                })
+                .collect()
+        };
+        assert_eq!(page_lit(&mut app), [true, false]);
+        app.step(&mut (), Some(Event::keyboard(crate::core::event::KB_TAB)));
+        assert_eq!(page_lit(&mut app), [false, true]);
+
+        app.desktop
+            .add(Window::new(Rect::new(50, 14, 78, 22), "Other"));
+        assert_eq!(page_lit(&mut app), [false, false]);
+        app.step(&mut (), Some(Event::command(crate::core::command::CM_NEXT)));
+        assert_eq!(page_lit(&mut app), [false, true]);
     }
 }

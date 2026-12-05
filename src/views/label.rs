@@ -3,10 +3,11 @@
 //! Label view - static text display with optional linked control focus.
 
 use super::view::{View, ViewCore, ViewId, write_line_to_terminal};
+use crate::core::command::{CM_RECEIVED_FOCUS, CM_RELEASED_FOCUS};
 use crate::core::draw::DrawBuffer;
 use crate::core::event::{Event, EventType};
 use crate::core::geometry::Rect;
-use crate::core::palette::{LABEL_NORMAL, LABEL_SHORTCUT};
+use crate::core::palette::{LABEL_NORMAL, LABEL_SELECTED, LABEL_SHORTCUT, LABEL_SHORTCUT_SELECTED};
 use crate::core::state::Options;
 use crate::core::state::State;
 use crate::terminal::Terminal;
@@ -17,6 +18,9 @@ pub struct Label {
     link: Option<ViewId>, // ID of linked control
     /// Drawn in the error colour: its field holds an invalid value.
     error: bool,
+    /// Lit while the linked view has the focus.
+    /// Matches Borland: `TLabel::light`
+    light: bool,
 }
 
 impl Label {
@@ -32,6 +36,7 @@ impl Label {
             text: text.to_string(),
             link: None,
             error: false,
+            light: false,
         }
     }
 
@@ -56,6 +61,12 @@ impl Label {
     /// red until cleared.
     pub fn set_error(&mut self, error: bool) {
         self.error = error;
+    }
+
+    /// Whether the label is drawn lit, i.e. its link holds the focus.
+    #[cfg(test)]
+    pub(crate) fn is_lit(&self) -> bool {
+        self.light
     }
 
     /// Whether the label is marked as naming an invalid field.
@@ -93,10 +104,15 @@ impl View for Label {
         let width = self.core.bounds.width_clamped() as usize;
         let mut buf = DrawBuffer::new(width);
 
-        // Label palette indices:
-        // 1: Normal, 2: Selected, 3: Shortcut
-        let mut normal_attr = self.map_color(LABEL_NORMAL);
-        let mut shortcut_attr = self.map_color(LABEL_SHORTCUT);
+        // Matches Borland: TLabel::draw
+        // lit: getColor(0x0402), otherwise getColor(0x0301)
+        let (normal_index, shortcut_index) = if self.light {
+            (LABEL_SELECTED, LABEL_SHORTCUT_SELECTED)
+        } else {
+            (LABEL_NORMAL, LABEL_SHORTCUT)
+        };
+        let mut normal_attr = self.map_color(normal_index);
+        let mut shortcut_attr = self.map_color(shortcut_index);
         if self.error {
             // Keep the background, so the label still sits on its dialog.
             normal_attr.fg = crate::core::palette::TvColor::Red;
@@ -104,12 +120,23 @@ impl View for Label {
         }
 
         buf.move_char(0, ' ', normal_attr, width);
-        buf.move_str_with_shortcut(0, &self.text, normal_attr, shortcut_attr);
+        buf.move_str_with_shortcut(1, &self.text, normal_attr, shortcut_attr);
 
         write_line_to_terminal(terminal, 0, 0, &buf);
     }
 
     fn handle_event(&mut self, event: &mut Event) {
+        // Light up while the linked view has the focus.
+        // Matches Borland: TLabel::handleEvent (cmReceivedFocus, cmReleasedFocus)
+        if event.what == EventType::Broadcast
+            && (event.command == CM_RECEIVED_FOCUS || event.command == CM_RELEASED_FOCUS)
+            && self
+                .link
+                .is_some_and(|link| link.as_u16() == event.key_code)
+        {
+            self.light = event.command == CM_RECEIVED_FOCUS;
+            // Broadcasts stay uncleared: other views may want them.
+        }
         // Labels handle keyboard shortcuts in PostProcess phase
         // Matches Borland: TLabel::handleEvent() with ofPostProcess flag
         if event.what == EventType::Keyboard {
@@ -211,6 +238,39 @@ mod tests {
     use crate::test_util::test_terminal;
 
     #[test]
+    fn the_text_starts_on_the_second_column() {
+        let mut t = crate::test_util::test_terminal(20, 1);
+        let mut label = Label::new(Rect::new(0, 0, 10, 1), "~N~ame");
+        label.draw(&mut t);
+        let row: String = (0..6).map(|x| t.read_cell(x, 0).unwrap().ch).collect();
+        assert_eq!(row, " Name ");
+    }
+
+    #[test]
+    fn the_label_lights_while_its_field_has_the_focus() {
+        use crate::core::palette::LABEL_SELECTED;
+        let field = ViewId::from_u16(7);
+        let mut label = Label::new(Rect::new(0, 0, 10, 1), "~N~ame");
+        label.set_link(field);
+        let mut t = crate::test_util::test_terminal(20, 1);
+        let attr = |label: &mut Label, t: &mut Terminal| {
+            label.draw(t);
+            t.read_cell(2, 0).unwrap().attr // the 'a' of "Name"
+        };
+        let dark = attr(&mut label, &mut t);
+        let mut e = Event::broadcast(CM_RECEIVED_FOCUS);
+        e.key_code = field.as_u16();
+        label.handle_event(&mut e);
+        let lit = attr(&mut label, &mut t);
+        assert_ne!(dark, lit);
+        assert_eq!(lit, label.map_color(LABEL_SELECTED));
+        let mut e = Event::broadcast(CM_RELEASED_FOCUS);
+        e.key_code = field.as_u16();
+        label.handle_event(&mut e);
+        assert_eq!(attr(&mut label, &mut t), dark);
+    }
+
+    #[test]
     fn an_error_label_is_drawn_in_red_and_a_clear_one_is_not() {
         use crate::views::GroupLike;
         use crate::views::dialog::Dialog;
@@ -234,5 +294,63 @@ mod tests {
         dialog.get_mut(label).unwrap().set_error(false);
         terminal.draw_view(&mut dialog);
         assert_eq!(cell(&terminal), normal);
+    }
+
+    use crate::views::GroupLike;
+
+    /// The attribute of the "a" in the label "Name" and its column.
+    fn name_cell(app: &crate::app::Application) -> (i16, crate::core::palette::Attr) {
+        let (x, y) = (0..24_i16)
+            .flat_map(|y| (0..60_i16).map(move |x| (x, y)))
+            .find(|&(x, y)| {
+                let at = |dx: i16| app.terminal.read_cell(x + dx, y).map(|c| c.ch);
+                [at(0), at(1), at(2), at(3)] == [Some('N'), Some('a'), Some('m'), Some('e')]
+            })
+            .expect("the label is on screen");
+        (x, app.terminal.read_cell(x + 1, y).unwrap().attr)
+    }
+
+    #[test]
+    fn the_label_is_lit_while_its_field_has_the_focus_and_dark_after_tab() {
+        let mut app =
+            crate::app::Application::with_terminal(crate::test_util::test_terminal(60, 24));
+        let mut dialog = crate::views::dialog::Dialog::new(Rect::new(2, 2, 50, 10), "Form");
+        let mut label = Label::new(Rect::new(1, 1, 10, 2), "~N~ame");
+        let name = dialog.add_typed(crate::views::input_line::InputLine::new(
+            Rect::new(12, 1, 40, 2),
+            30,
+        ));
+        dialog.add_typed(crate::views::input_line::InputLine::new(
+            Rect::new(12, 3, 40, 4),
+            30,
+        ));
+        label.set_link(name.id());
+        dialog.add(Box::new(label));
+        app.desktop.add(Box::new(dialog));
+        app.draw();
+
+        let (_, lit) = name_cell(&app);
+
+        let injector = app.terminal.event_injector();
+        let tab = |app: &mut crate::app::Application| {
+            injector
+                .send(Event::keyboard(crate::core::event::KB_TAB))
+                .unwrap();
+            let event = app
+                .terminal
+                .poll_event(std::time::Duration::from_millis(10))
+                .unwrap()
+                .expect("the injected Tab");
+            app.step(&mut (), Some(event));
+            app.draw();
+        };
+
+        tab(&mut app);
+        let (_, dark) = name_cell(&app);
+        assert_ne!(lit, dark, "tabbing away puts the label out");
+
+        tab(&mut app);
+        let (_, back) = name_cell(&app);
+        assert_eq!(back, lit, "tabbing back lights it again");
     }
 }

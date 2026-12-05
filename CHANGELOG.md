@@ -7,11 +7,192 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `Application::add_overlay_widget` now returns an `OverlayId` (`Copy`, `Eq`
+  and `Hash`), and the new `Application::remove_overlay_widget(id)` takes the
+  widget out again and hands it back (`None` if it is already gone). Callers
+  that ignore the return value as a statement compile unchanged; a call used
+  as a `()` expression (the tail of a closure or `match` arm) needs a `;`.
+- `Window::set_closeable(false)`, `Dialog::set_closeable`, `Frame::set_closeable`
+  and `closeable(bool)` on `WindowBuilder` and `DialogBuilder` make a window
+  that cannot be closed, as Borland's `wfClose` flag: the close icon `[■]` is
+  not drawn (the three cells show the frame line and a click there is an
+  ordinary frame click that starts a drag), `CM_CLOSE` is not enabled while the
+  window is selected, and the window ignores `CM_CLOSE` from Alt+F3, a menu
+  item or the status line. A modal dialog that cannot close is not cancelled
+  by `CM_CLOSE` either; Esc still cancels it. `Frame::is_closeable` reads the
+  flag. Matches Borland: `TFrame::draw`, `TWindow::setState` and
+  `TWindow::handleEvent` with `wfClose` clear.
+- `core::palette::LABEL_SHORTCUT_SELECTED`, the palette index of a lit
+  label's shortcut letter (Borland: the high byte of `TLabel::draw`'s
+  `getColor(0x0402)`).
+- A `Group` now broadcasts `CM_RELEASED_FOCUS` (for the child that lost the
+  focus) and `CM_RECEIVED_FOCUS` (for the child that gained it) to all its
+  children whenever the focused child changes, by Tab, mouse click,
+  `set_focus_to`, `focus_by_view_id` or removal. The view id travels in
+  `event.key_code` (decode with `ViewId::from_u16`). Matches Borland:
+  `TView::setState(sfFocused)`.
+- `ListBox::set_v_scroll_bar` and `ListBoxBuilder::v_scroll_bar` link a
+  vertical `ScrollBar` (add the same bar to the dialog with
+  `Shared::new(bar.clone())`). The bar's range is `0..count-1`, its page step is
+  one page minus a row, and its value follows the focused item; moving the bar
+  focuses its value. Matches Borland: `TListViewer(bounds, numCols, hScrollBar,
+  vScrollBar)`.
+
+### Changed
+- Modal views run with `Application::execute_modal` (and so `Dialog::execute`)
+  and their shadows are clipped to the desktop, so they no longer cover the
+  menu bar or status line. Matches Borland: `TGroup::execView` makes the view a
+  desktop child.
+- `Label` draws its text from the second column, as `TLabel` did, and lights
+  while its linked view has the focus. Matches Borland: `TLabel::draw`. The
+  input, go to line and file dialogs no longer pad their labels by hand.
+- `ListBox` draws its items from the second column, as `TListViewer` did, and
+  an empty list shows `<empty>` (`list-empty`, translated in es and ca) on its
+  first row. Matches Borland: `TListViewer::draw`. A long item is cut one cell
+  earlier to keep the margin.
+  The sorted list, directory list, file list and history viewer share one
+  row drawing with it, as in Borland where all derive from `TListViewer`.
+- Menu drop-downs from the menu bar and cascading menu boxes now draw
+  exactly as Borland's `TMenuBox`, through one shared routine: a blank column
+  in the normal menu colour at each outer edge, the frame one column in, item
+  text at column 3, the shortcut ending at `width - 3`, the submenu arrow at
+  `width - 4`, and only columns 2 to `width - 2` selecting an item. The width
+  is Borland's `getRect` (at least 10, else the widest name + 6, plus 3 for a
+  submenu or the shortcut + 2), so a box is wider than before. A drop-down
+  opens one column left of the bar item, so its frame stays where it was.
+  Matches Borland: `TMenuBox::frameLine`, `getRect`, `getItemRect`,
+  `TMenuView::execute`.
+  An item's shortcut text is drawn in the item's own colour (normal, selected
+  or disabled) rather than the accelerator colour, and a submenu item
+  highlights its `~X~` accelerator like any other item. `MenuBox::new(point,
+  menu)` takes `point` as the box's blank column, so the frame is drawn at
+  `point.x + 1`, and the box has Borland's width.
+- Menu boxes are kept on screen: a drop-down under a bar item near the right
+  edge, a cascade, or a `MenuBox` opened near an edge is moved left (or up)
+  so its blank column (or bottom row) is the last one on screen, instead of
+  running off it. Clicks hit the items where they are drawn. Matches Borland:
+  `TMenuBox::getRect` (`if (r.a.x + w < r.b.x) r.b.x = r.a.x + w; else
+  r.a.x = r.b.x - w;`, and the same for `y`).
+- A window that loses the selection takes the focus from its current view
+  and tells its children (`CM_RELEASED_FOCUS`), so the labels of an inactive
+  window are dark; the view stays current, and reactivating the window focuses
+  the same field again (`CM_RECEIVED_FOCUS`) where it used to jump to the
+  first one. `TabbedPane` pages and `SplitPane` halves release the focus the
+  same way, and a `TabbedPane` page keeps its current control. Clicking the
+  selected window no longer reselects it. Matches Borland:
+  `TGroup::setState(sfFocused)` and `TGroup::setCurrent`.
+- The input box leaves a blank column of the dialog between its prompt and
+  its field. Matches Borland: `inputBox` (label at `2..3+len`, input line at
+  `4+len`).
+
 ### Fixed
-- The user guide's examples compile again (#131): every `main` that calls
-  `Application::new()?` returned `std::io::Result`, which cannot hold the
-  crate's `TurboVisionError`. They now return
-  `turbo_vision::core::error::Result`.
+- Views added with `Window::add_frame_child` (scroll bars on the frame) now
+  receive the mouse and the `CM_MOUSE_AUTO_REPEAT` broadcast, as any child of
+  `TWindow` does. A click on one no longer drags the window, and a thumb drag
+  keeps its mouse capture until the button is released.
+- In a window on the desktop, only the label of the focused field is lit. A
+  click on another field (or anywhere in the selected window) used to leave
+  two or three labels lit, because the window was deselected and reselected
+  on every click without telling its labels.
+- Holding an `EditWindow` scroll bar arrow scrolls the text, not only the
+  thumb, and a scroll bar the window does not draw (the text fits) takes no
+  clicks.
+- A `ListBox` with a linked scroll bar keeps a focus set through `ListViewer`
+  (`set_focused_item`, `select_item`) instead of taking the bar's old value
+  back, and the bar follows it.
+- `Group::set_initial_focus` takes the focus from the previously focused
+  child, and `Window::set_focus_to_child` tells the old child's label.
+
+## [4.2.0] - 2026-11-27
+
+### Added
+- Translations with Project Fluent, contributed by Antoni Aloy (#133): the
+  `i18n` module and the `tr!` macro
+  (cargo feature `i18n`, on by default). Every string Turbo Vision shows
+  (message box titles and buttons, the Find, Replace and Go to line boxes,
+  the file, change-directory and colour dialogs, the editors' "Untitled" and
+  "Save changes?", help and history) is a message in
+  `locales/<locale>/turbo-vision.ftl`. The crate ships English, Spanish (`es`)
+  and Catalan (`ca`). Applications add their own messages with
+  `i18n::add_translations` (or `Application::add_translations`), which can
+  also replace a built-in one, and choose the locale with `set_locale` or
+  `set_locale_from_env`. A missing message falls back from `ca-ES` to `ca`
+  to English. The locale starts as English, so nothing changes for an
+  application until it chooses one. Placeholders are not wrapped in Unicode
+  isolation marks, which a terminal would show as junk. With the feature
+  off, the messages are read as plain text with `{ $name }` placeholders.
+- Checks for translation files, for an application's tests:
+  `i18n::check_translation(english, translation)` returns a
+  `TranslationReport` of syntax errors, missing and extra ids, placeholders
+  the English lacks, and badly marked hot keys, and
+  `i18n::check_hot_key_groups(source, groups)` reports messages shown
+  together that mark the same letter. Turbo Vision's own tests use them on
+  its files. `i18n::built_in_source(locale)` gives the crate's own messages,
+  so an application that ships a translation of them can check it against
+  the English of the crate version it builds with.
+- Lazy translation: `i18n::LazyMessage` and the `tr_lazy!` macro, like
+  Django's `gettext_lazy`. A `LazyMessage` holds a message id and its
+  arguments (text, numbers or other messages) and is translated when it is
+  displayed, in the locale of the thread that displays it. It is `Send`, so
+  a worker thread can report in messages the UI thread translates: the
+  catalogue is per thread, and on a worker `tr!` returns the application's
+  ids untranslated. It also serves text made before the locale is chosen,
+  kept across a change of language, or in a `const` table
+  (`LazyMessage::new` is `const`). Chapter 19 and `AGENTS.md` explain when
+  to use it.
+- `Application::set_help_file` loads the current locale's version of the
+  file when it exists: `manual.ca-ES.md`, then `manual.ca.md`, for
+  `manual.md`. `i18n::localized_path` does the lookup.
+- `button::width_for_title`: the width a button needs for a title. The
+  message boxes, the input, Find, Replace and Go to line boxes, and the file,
+  change-directory, colour and help dialogs size their buttons, labels and
+  the "Show hidden" check box from the translated text. English layouts are
+  unchanged. Tests check, in every built-in language, that the texts in
+  fixed-size areas fit and that every hot key is a letter with an Alt key.
+- `examples/i18n.rs`: an application in English, Spanish and Catalan,
+  switching language while it runs. The gallery has a Languages demo.
+- Chapter 19 of the user guide, Localization: translating an application,
+  Fluent messages, choosing and changing the language, hot keys and room in
+  other languages, testing, and adding a language to the crate. Its code is
+  compiled as doctests.
+- Chapter 19 explains adding a language in both ways: shipping a
+  translation of Turbo Vision's messages in an application, for a language
+  the crate does not have yet, and adding it to the crate. The layout check
+  runs in every language of `BUILT_IN`, so a new one needs no test changes.
+- `Table` rows, columns and single cells can be formatted: `CellFormat`
+  (text colour, background colour, style flags such as bold or underline) with
+  `set_row_format`, `set_column_format`, `set_cell_format` and `clear_formats`.
+  Formats stack column, row, cell. The selected row keeps the selection
+  colours and takes only the style. `set_row_colors` colours the text of
+  single rows.
+
+### Changed
+- The colour dialog's OK and Cancel buttons have hot keys (`~O~K`,
+  `~C~ancel`), like the other built-in dialogs, since they share the
+  translated messages.
+
+### Fixed
+- The user guide's complete programs compile again against the current API
+  (`Application::new`'s `Result`, `WindowBuilder::build`, `item_key`, the menu,
+  status line and editor types); source line numbers it cited were replaced by
+  file references and dead file references repointed. `scripts/check-guide-listings.py`,
+  run by the `Guide listings` workflow, compiles every complete program in the
+  guide so a listing cannot drift again (#131, #134).
+- The file dialog's buttons no longer cover the file list when their text is
+  longer than in English. In Catalan, "Cancel·la" widened both buttons
+  leftwards over the list's last column; the list and the name field now end
+  one column before the buttons, however wide they grow.
+- A test builds every built-in dialog in each built-in language, and in a
+  made-up one whose messages are half as long again, and fails when a
+  control overlaps another or the frame.
+- `MsgBox::YES_NO_CANCEL` is Yes, No and Cancel (`0x0B00`, Borland's
+  `mfYesNoCancel`). It was `0x0E00`, which is No, OK and Cancel, so
+  `confirmation_box` had no Yes button. In an editor's "has been modified.
+  Save changes?" prompt there was no way to save, and OK closed nothing,
+  because it counts as Cancel there.
+- The Go to line box (`goto_line_box`) is nine rows tall, like the Find box.
+  At eight, its buttons' shadow sat on the bottom frame.
 - `TextViewer` no longer panics on a line wider than the viewer that holds
   multi-byte characters (`é`, `ñ`, `−`, `€`): it cut each visible line by
   byte offset, which could fall inside a character. Lines are now cut, and

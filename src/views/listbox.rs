@@ -8,16 +8,18 @@
 //! and [`ListBox::marked_items`] reports them in order. The focus keeps moving
 //! as it always did, so the two never fight.
 
-use super::list_viewer::{ListViewer, ListViewerState};
-use super::view::{View, ViewCore, write_line_to_terminal};
+use super::list_viewer::{ListViewer, ListViewerState, draw_list_row};
+use super::scrollbar::ScrollBar;
+use super::view::{View, ViewCore};
 use crate::core::command::CommandId;
-use crate::core::draw::DrawBuffer;
 use crate::core::event::{Event, EventType, KB_ENTER, MB_LEFT_BUTTON};
 use crate::core::geometry::Rect;
 use crate::core::palette::{LISTBOX_FOCUSED, LISTBOX_NORMAL, LISTBOX_SELECTED};
 use crate::core::state::State;
 use crate::terminal::Terminal;
+use std::cell::RefCell;
 use std::collections::BTreeSet;
+use std::rc::Rc;
 
 /// Key code for the space bar, which toggles a mark.
 const KB_SPACE: u16 = b' ' as u16;
@@ -80,6 +82,12 @@ pub struct ListBox {
     marked: BTreeSet<usize>,
     /// Where the last Shift+click run started.
     anchor: usize,
+    /// Linked vertical scroll bar, if any.
+    v_scroll_bar: Option<Rc<RefCell<ScrollBar>>>,
+    /// The bar value the list last pushed (as the bar clamped it). The list
+    /// pulls only a value that differs, i.e. one the bar got by itself, so a
+    /// focus change made through `ListViewer` is not reverted.
+    bar_pushed: std::cell::Cell<Option<i32>>,
 }
 
 impl ListBox {
@@ -98,7 +106,51 @@ impl ListBox {
             multi_select: false,
             marked: BTreeSet::new(),
             anchor: 0,
+            v_scroll_bar: None,
+            bar_pushed: std::cell::Cell::new(None),
         }
+    }
+
+    /// Link a vertical scroll bar. The bar's range is `0..count-1`, its page
+    /// step is one page minus a row, and its value follows the focused item;
+    /// moving the bar focuses the item at its value. Add the same bar to the
+    /// dialog with `Shared::new(Rc::clone(&bar))`.
+    ///
+    /// Matches Borland: `TListViewer(bounds, numCols, hScrollBar, vScrollBar)`
+    pub fn set_v_scroll_bar(&mut self, bar: Rc<RefCell<ScrollBar>>) {
+        self.v_scroll_bar = Some(bar);
+        self.sync_bar();
+    }
+
+    /// Push the focus and range to the bar.
+    /// Matches Borland: `TListViewer::focusItem` / `setRange`
+    fn sync_bar(&self) {
+        if let Some(bar) = &self.v_scroll_bar {
+            let rows = i32::from(self.core.bounds.height_clamped());
+            let last = (self.list_state.range as i32 - 1).max(0);
+            let focused = self.list_state.focused.map_or(0, |f| f as i32);
+            let mut bar = bar.borrow_mut();
+            bar.set_params(focused, 0, last, (rows - 1).max(1), 1);
+            self.bar_pushed.set(Some(bar.get_value()));
+        }
+    }
+
+    /// If the bar was moved by itself (its value is not the one the list last
+    /// pushed), focus its value (clamped).
+    /// Matches Borland: `cmScrollBarChanged` in `TListViewer::handleEvent`
+    fn pull_from_bar(&mut self) {
+        let Some(bar) = &self.v_scroll_bar else {
+            return;
+        };
+        let value = bar.borrow().get_value();
+        let count = self.item_count();
+        if count == 0 || self.bar_pushed.get() == Some(value) {
+            return;
+        }
+        let index = (value.max(0) as usize).min(count - 1);
+        let rows = self.core.bounds.height_clamped() as usize;
+        self.list_state.focus_item(index, rows);
+        self.sync_bar();
     }
 
     /// Set the items in the list.
@@ -109,6 +161,7 @@ impl ListBox {
         self.list_state.set_range(self.items.len());
         self.marked.clear();
         self.anchor = 0;
+        self.sync_bar();
     }
 
     /// Append one item. On a provider-backed list this starts a new
@@ -123,6 +176,7 @@ impl ListBox {
             }
         }
         self.list_state.set_range(self.items.len());
+        self.sync_bar();
     }
 
     /// Clear all items
@@ -131,6 +185,7 @@ impl ListBox {
         self.list_state.set_range(0);
         self.marked.clear();
         self.anchor = 0;
+        self.sync_bar();
     }
 
     /// Read items from `provider` instead of an in-memory list. Marks are
@@ -148,6 +203,7 @@ impl ListBox {
         let len = self.items.len();
         self.marked.retain(|&i| i < len);
         self.list_state.set_range(len);
+        self.sync_bar();
     }
 
     /// Allow items to be marked independently of the focus.
@@ -249,6 +305,7 @@ impl ListBox {
         if index < self.item_count() {
             let visible_rows = self.core.bounds.height_clamped() as usize;
             self.list_state.focus_item(index, visible_rows);
+            self.sync_bar();
         }
     }
 
@@ -267,111 +324,47 @@ impl ListBox {
     pub fn select_prev(&mut self) {
         let visible_rows = self.core.bounds.height_clamped() as usize;
         self.list_state.focus_prev(visible_rows);
+        self.sync_bar();
     }
 
     /// Move selection down (convenience method)
     pub fn select_next(&mut self) {
         let visible_rows = self.core.bounds.height_clamped() as usize;
         self.list_state.focus_next(visible_rows);
+        self.sync_bar();
     }
 
     /// Select first item (convenience method)
     pub fn select_first(&mut self) {
         let visible_rows = self.core.bounds.height_clamped() as usize;
         self.list_state.focus_first(visible_rows);
+        self.sync_bar();
     }
 
     /// Select last item (convenience method)
     pub fn select_last(&mut self) {
         let visible_rows = self.core.bounds.height_clamped() as usize;
         self.list_state.focus_last(visible_rows);
+        self.sync_bar();
     }
 
     /// Page up (convenience method)
     pub fn page_up(&mut self) {
         let visible_rows = self.core.bounds.height_clamped() as usize;
         self.list_state.focus_page_up(visible_rows);
+        self.sync_bar();
     }
 
     /// Page down (convenience method)
     pub fn page_down(&mut self) {
         let visible_rows = self.core.bounds.height_clamped() as usize;
         self.list_state.focus_page_down(visible_rows);
+        self.sync_bar();
     }
 }
 
-impl View for ListBox {
-    fn core(&self) -> &ViewCore {
-        &self.core
-    }
-
-    fn core_mut(&mut self) -> &mut ViewCore {
-        &mut self.core
-    }
-
-    fn draw(&mut self, terminal: &mut Terminal) {
-        let width = self.core.bounds.width_clamped() as usize;
-        let height = self.core.bounds.height_clamped() as usize;
-
-        // ListBox palette indices:
-        // 1: Normal, 2: Focused, 3: Selected, 4: Divider
-        let color_normal = if self.is_focused() {
-            self.map_color(LISTBOX_FOCUSED) // Focused
-        } else {
-            self.map_color(LISTBOX_NORMAL) // Normal
-        };
-        let color_selected = self.map_color(LISTBOX_SELECTED); // Selected
-
-        // Draw visible items
-        for i in 0..height {
-            let mut buf = DrawBuffer::new(width);
-            let item_idx = self.list_state.top_item + i;
-
-            if item_idx < self.items.len() {
-                let is_focused_row = Some(item_idx) == self.list_state.focused;
-                let color = if is_focused_row {
-                    color_selected
-                } else {
-                    color_normal
-                };
-
-                buf.move_char(0, ' ', color, width);
-
-                // With multi-select on, every row carries a two-cell mark
-                // column so the text stays aligned whether marked or not.
-                let text_at = if self.multi_select {
-                    let mark = if self.is_marked(item_idx) {
-                        MARK_ON
-                    } else {
-                        MARK_OFF
-                    };
-                    buf.move_str(0, mark, color);
-                    MARK_OFF.len()
-                } else {
-                    0
-                };
-
-                if text_at < width {
-                    let room = width - text_at;
-                    let text: String = self
-                        .items
-                        .get(item_idx)
-                        .unwrap_or_default()
-                        .chars()
-                        .take(room)
-                        .collect();
-                    buf.move_str(text_at, &text, color);
-                }
-            } else {
-                // Empty line
-                buf.move_char(0, ' ', color_normal, width);
-            }
-
-            write_line_to_terminal(terminal, 0, i as i16, &buf);
-        }
-    }
-
-    fn handle_event(&mut self, event: &mut Event) {
+impl ListBox {
+    fn handle_event_inner(&mut self, event: &mut Event) {
         // Handle double-click BEFORE handle_list_event consumes it
         // This ensures double-click triggers the command even though single-click is handled
         if event.what == EventType::MouseDown {
@@ -466,6 +459,69 @@ impl View for ListBox {
             _ => {}
         }
     }
+}
+
+impl View for ListBox {
+    fn core(&self) -> &ViewCore {
+        &self.core
+    }
+
+    fn core_mut(&mut self) -> &mut ViewCore {
+        &mut self.core
+    }
+
+    fn draw(&mut self, terminal: &mut Terminal) {
+        self.pull_from_bar();
+        // The bar follows a focus change made through `ListViewer`.
+        self.sync_bar();
+        let width = self.core.bounds.width_clamped() as usize;
+        let height = self.core.bounds.height_clamped() as usize;
+
+        // ListBox palette indices:
+        // 1: Normal, 2: Focused, 3: Selected, 4: Divider
+        let color_normal = if self.is_focused() {
+            self.map_color(LISTBOX_FOCUSED) // Focused
+        } else {
+            self.map_color(LISTBOX_NORMAL) // Normal
+        };
+        let color_selected = self.map_color(LISTBOX_SELECTED); // Selected
+
+        // Draw visible items
+        for i in 0..height {
+            let item_idx = self.list_state.top_item + i;
+            let row = (item_idx < self.items.len()).then(|| {
+                let color = if Some(item_idx) == self.list_state.focused {
+                    color_selected
+                } else {
+                    color_normal
+                };
+                // With multi-select on, every row carries a two-cell mark
+                // column so the text stays aligned whether marked or not.
+                let mark = if !self.multi_select {
+                    ""
+                } else if self.is_marked(item_idx) {
+                    MARK_ON
+                } else {
+                    MARK_OFF
+                };
+                (mark, self.items.get(item_idx).unwrap_or_default(), color)
+            });
+            draw_list_row(
+                terminal,
+                i as i16,
+                width,
+                row.as_ref().map(|(m, t, c)| (*m, t.as_str(), *c)),
+                color_normal,
+                i == 0 && self.items.len() == 0,
+            );
+        }
+    }
+
+    fn handle_event(&mut self, event: &mut Event) {
+        self.pull_from_bar();
+        self.handle_event_inner(event);
+        self.sync_bar();
+    }
 
     fn can_focus(&self) -> bool {
         true
@@ -514,6 +570,7 @@ impl ListViewer for ListBox {
 pub struct ListBoxBuilder {
     bounds: Option<Rect>,
     on_select_command: CommandId,
+    v_scroll_bar: Option<Rc<RefCell<ScrollBar>>>,
 }
 
 impl ListBoxBuilder {
@@ -521,6 +578,7 @@ impl ListBoxBuilder {
         Self {
             bounds: None,
             on_select_command: 0,
+            v_scroll_bar: None,
         }
     }
 
@@ -536,9 +594,20 @@ impl ListBoxBuilder {
         self
     }
 
+    /// Link a vertical scroll bar; see [`ListBox::set_v_scroll_bar`].
+    #[must_use]
+    pub fn v_scroll_bar(mut self, bar: Rc<RefCell<ScrollBar>>) -> Self {
+        self.v_scroll_bar = Some(bar);
+        self
+    }
+
     pub fn build(self) -> ListBox {
         let bounds = self.bounds.expect("ListBox bounds must be set");
-        ListBox::new(bounds, self.on_select_command)
+        let mut list = ListBox::new(bounds, self.on_select_command);
+        if let Some(bar) = self.v_scroll_bar {
+            list.set_v_scroll_bar(bar);
+        }
+        list
     }
 
     pub fn build_boxed(self) -> Box<ListBox> {
@@ -555,6 +624,199 @@ impl Default for ListBoxBuilder {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn barred(count: usize) -> (ListBox, Rc<RefCell<ScrollBar>>) {
+        let bar = Rc::new(RefCell::new(ScrollBar::new_vertical(Rect::new(
+            10, 0, 11, 5,
+        ))));
+        let mut list = ListBox::new(Rect::new(0, 0, 10, 5), 1);
+        list.set_items((0..count).map(|i| format!("item {i}")).collect());
+        list.set_v_scroll_bar(Rc::clone(&bar));
+        (list, bar)
+    }
+
+    #[test]
+    fn the_bar_follows_the_focused_item_and_moves_it() {
+        let (mut list, bar) = barred(20);
+        list.set_selection(7);
+        assert_eq!(bar.borrow().get_value(), 7);
+        // A click on the bar changes its value; the list follows. The list
+        // polls the bar on every event and draw, so the broadcast only
+        // stands in for "some event comes next".
+        bar.borrow_mut().set_value(12);
+        list.handle_event(&mut Event::broadcast(
+            crate::core::command::CM_SCROLLBAR_CHANGED,
+        ));
+        assert_eq!(list.get_selection(), Some(12));
+    }
+
+    /// A focus change made through the `ListViewer` trait does not touch the
+    /// bar, so the list must not take the bar's old value back: it pulls only
+    /// a value the bar got from elsewhere, and the bar then follows the list.
+    #[test]
+    fn a_list_viewer_focus_change_is_not_reverted_by_the_bar() {
+        use crate::views::list_viewer::ListViewer;
+        let (mut list, bar) = barred(20);
+        list.set_focused_item(Some(9));
+        let mut term = crate::test_util::test_terminal(20, 5);
+        list.draw(&mut term);
+        assert_eq!(list.get_selection(), Some(9));
+        assert_eq!(bar.borrow().get_value(), 9, "the bar follows the list");
+
+        list.select_item(4);
+        list.handle_event(&mut Event::keyboard(crate::core::event::KB_TAB));
+        assert_eq!(list.get_selection(), Some(4));
+        assert_eq!(bar.borrow().get_value(), 4);
+
+        // A bar moved by its own clicks still moves the list.
+        bar.borrow_mut().set_value(12);
+        list.draw(&mut term);
+        assert_eq!(list.get_selection(), Some(12));
+    }
+
+    #[test]
+    fn the_bar_range_is_the_list_and_its_page_is_a_page_minus_a_row() {
+        let (list, bar) = barred(20);
+        assert_eq!(list.get_selection(), Some(0));
+        assert_eq!(bar.borrow().get_value(), 0);
+        bar.borrow_mut().set_value(100);
+        assert_eq!(bar.borrow().get_value(), 19, "range is 0..count-1");
+        bar.borrow_mut().set_value(0);
+        // A click in the track below the thumb pages by rows - 1.
+        let mut click = Event::mouse(
+            EventType::MouseDown,
+            crate::core::geometry::Point::new(0, 3),
+            MB_LEFT_BUTTON,
+            false,
+        );
+        bar.borrow_mut().handle_event(&mut click);
+        assert_eq!(bar.borrow().get_value(), 4, "page step is rows - 1");
+    }
+
+    #[test]
+    fn keys_and_draw_do_not_fight_the_bar() {
+        let (mut list, bar) = barred(20);
+        list.select_next();
+        list.select_next();
+        assert_eq!(bar.borrow().get_value(), 2);
+        let mut term = crate::test_util::test_terminal(20, 5);
+        list.draw(&mut term);
+        assert_eq!(list.get_selection(), Some(2));
+        list.set_selection(9);
+        list.draw(&mut term);
+        assert_eq!(list.get_selection(), Some(9));
+        assert_eq!(bar.borrow().get_value(), 9);
+    }
+
+    #[test]
+    fn a_bar_value_past_the_end_is_clamped_and_an_empty_list_ignores_it() {
+        let (mut list, bar) = barred(3);
+        // The list polls the bar on any event; the broadcast is just one.
+        bar.borrow_mut().set_params(2, 0, 50, 1, 1);
+        list.handle_event(&mut Event::broadcast(
+            crate::core::command::CM_SCROLLBAR_CHANGED,
+        ));
+        assert_eq!(list.get_selection(), Some(2));
+        list.clear();
+        bar.borrow_mut().set_params(4, 0, 50, 1, 1);
+        list.handle_event(&mut Event::broadcast(
+            crate::core::command::CM_SCROLLBAR_CHANGED,
+        ));
+        assert_eq!(list.get_selection(), None);
+    }
+
+    #[test]
+    fn the_builder_links_the_bar() {
+        let bar = Rc::new(RefCell::new(ScrollBar::new_vertical(Rect::new(
+            10, 0, 11, 5,
+        ))));
+        let mut list = ListBoxBuilder::new()
+            .bounds(Rect::new(0, 0, 10, 5))
+            .v_scroll_bar(Rc::clone(&bar))
+            .build();
+        list.set_items((0..9).map(|i| i.to_string()).collect());
+        list.set_selection(4);
+        assert_eq!(bar.borrow().get_value(), 4);
+    }
+
+    #[test]
+    fn a_click_on_the_bars_down_arrow_moves_the_selection_by_one() {
+        use crate::app::Application;
+        use crate::core::event::{KB_ESC, MB_LEFT_BUTTON};
+        use crate::core::geometry::Point;
+        use crate::views::{dialog::Dialog, group::GroupLike, shared::Shared};
+
+        let mut app = Application::with_terminal(crate::test_util::test_terminal(80, 25));
+        let mut dialog = Dialog::new(Rect::new(10, 5, 40, 15), "D");
+        let bar = Rc::new(RefCell::new(ScrollBar::new_vertical(Rect::new(
+            11, 1, 12, 6,
+        ))));
+        let list = Rc::new(RefCell::new(ListBox::new(Rect::new(1, 1, 11, 6), 1)));
+        list.borrow_mut()
+            .set_items((0..20).map(|i| format!("item {i}")).collect());
+        list.borrow_mut().set_v_scroll_bar(Rc::clone(&bar));
+        dialog.add(Shared::new(Rc::clone(&list)));
+        dialog.add(Shared::new(bar));
+
+        // Down arrow: the bar's last row, in screen coordinates (children of a
+        // dialog sit inside its one-cell frame).
+        let at = Point::new(10 + 1 + 11, 5 + 1 + 5);
+        let tx = app.terminal.event_injector();
+        tx.send(Event::mouse(
+            EventType::MouseDown,
+            at,
+            MB_LEFT_BUTTON,
+            false,
+        ))
+        .unwrap();
+        tx.send(Event::mouse(EventType::MouseUp, at, 0, false))
+            .unwrap();
+        tx.send(Event::keyboard(KB_ESC)).unwrap();
+        dialog.execute(&mut app);
+        assert_eq!(list.borrow().get_selection(), Some(1));
+    }
+
+    fn row(term: &Terminal, y: i16, n: i16) -> String {
+        (0..n).map(|x| term.read_cell(x, y).unwrap().ch).collect()
+    }
+
+    #[test]
+    fn items_start_on_the_second_column() {
+        let mut list = ListBox::new(Rect::new(0, 0, 10, 3), 1);
+        list.set_items(vec!["one".into(), "two".into()]);
+        let mut t = crate::test_util::test_terminal(10, 3);
+        list.draw(&mut t);
+        assert_eq!(row(&t, 0, 5), " one ");
+        assert_eq!(row(&t, 1, 5), " two ");
+    }
+
+    #[test]
+    fn an_empty_list_says_so() {
+        let mut list = ListBox::new(Rect::new(0, 0, 10, 3), 1);
+        let mut t = crate::test_util::test_terminal(10, 3);
+        list.draw(&mut t);
+        assert_eq!(row(&t, 0, 8), " <empty>");
+        assert_eq!(row(&t, 1, 8), "        ");
+    }
+
+    #[test]
+    fn a_long_item_is_cut_before_the_last_column() {
+        let mut list = ListBox::new(Rect::new(0, 0, 6, 1), 1);
+        list.set_items(vec!["abcdefgh".into()]);
+        let mut t = crate::test_util::test_terminal(6, 1);
+        list.draw(&mut t);
+        assert_eq!(row(&t, 0, 6), " abcde");
+    }
+
+    #[test]
+    fn multi_select_text_follows_the_mark_column() {
+        let mut list = ListBox::new(Rect::new(0, 0, 10, 1), 1);
+        list.set_multi_select(true);
+        list.set_items(vec!["one".into()]);
+        let mut t = crate::test_util::test_terminal(10, 1);
+        list.draw(&mut t);
+        assert_eq!(row(&t, 0, 7), "   one ");
+    }
 
     #[test]
     fn test_listbox_creation() {
@@ -816,7 +1078,7 @@ mod tests {
         lb.draw(&mut term);
         let shown = (0..5).any(|y| {
             let line: String = (0..20).map(|x| term.read_cell(x, y).unwrap().ch).collect();
-            line.trim_end() == "Item 999999"
+            line.trim_end() == " Item 999999"
         });
         assert!(shown);
     }

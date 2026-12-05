@@ -74,6 +74,10 @@ markdown_extensions:
       permalink: true
       toc_depth: 3
   - pymdownx.details
+  # The icon shortcodes (:material-palette:) on the home page's cards.
+  - pymdownx.emoji:
+      emoji_index: !!python/name:material.extensions.emoji.twemoji
+      emoji_generator: !!python/name:material.extensions.emoji.to_svg
   - pymdownx.highlight:
       anchor_linenums: true
       line_spans: __span
@@ -122,6 +126,7 @@ nav:
           - guide/chapter-16.md
           - guide/chapter-17.md
           - guide/chapter-18.md
+          - guide/chapter-19.md
   - Tutorials:
       - tutorials/index.md
       - tutorials/quick-start.md

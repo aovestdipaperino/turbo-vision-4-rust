@@ -171,6 +171,27 @@ impl EditWindow {
     /// Synchronize frame children (scrollbars, indicator) positions with window bounds
     /// Called from `draw()` to ensure positions are always correct, preventing visual lag during resize
     /// IMPORTANT: Always update positions regardless of size to prevent elements "staying behind"
+    /// Show only the bars the text needs, so a bar that is not drawn takes
+    /// no clicks and no auto-repeat.
+    fn sync_bar_visibility(&mut self) {
+        let editor = self.editor.borrow();
+        let needs_h = editor.needs_horizontal_scrollbar();
+        let needs_v = editor.needs_vertical_scrollbar();
+        drop(editor);
+        self.window
+            .set_frame_child_visible(self.h_scrollbar_idx, needs_h);
+        self.window
+            .set_frame_child_visible(self.v_scrollbar_idx, needs_v);
+    }
+
+    /// The values of the horizontal and vertical bars.
+    fn bar_values(&self) -> (i32, i32) {
+        (
+            self.h_scrollbar.borrow().get_value(),
+            self.v_scrollbar.borrow().get_value(),
+        )
+    }
+
     fn sync_frame_children_positions(&mut self) {
         // Frame children are window-relative
         let bounds = self.window.extent();
@@ -277,6 +298,7 @@ crate::impl_view_for_window!(EditWindow {
         // IMPORTANT: Update frame children positions BEFORE drawing to prevent visual lag
         // During rapid resizing, this ensures scrollbars are always at correct positions
         self.sync_frame_children_positions();
+        self.sync_bar_visibility();
 
         // Build palette chain node for this window (same as Window::draw).
         // EditWindow bypasses Window::draw() for conditional scrollbar rendering,
@@ -331,6 +353,22 @@ crate::impl_view_for_window!(EditWindow {
     fn handle_event(&mut self, event: &mut Event) {
         // Save old bounds before Window processes the event
         let old_bounds = self.window.bounds();
+        self.sync_bar_visibility();
+        // A bar can move without a click of ours: the window forwards the
+        // auto-repeat broadcast of a held arrow to its frame children. The
+        // editor follows whenever a pointer event or broadcast moved a bar.
+        // Matches Borland: TEditor::handleEvent on cmScrollBarChanged.
+        let bars_before = self.bar_values();
+        let pointer_or_broadcast = matches!(
+            event.what,
+            EventType::MouseDown
+                | EventType::MouseUp
+                | EventType::MouseMove
+                | EventType::MouseAuto
+                | EventType::MouseWheelUp
+                | EventType::MouseWheelDown
+                | EventType::Broadcast
+        );
 
         // Pass mouse events to scrollbars (if they're visible and the event hasn't been handled)
         // IMPORTANT: Only mouse events! Keyboard events (UP/DOWN/etc.) should go to the EditorWindow,
@@ -375,6 +413,9 @@ crate::impl_view_for_window!(EditWindow {
 
         // Let Window handle the event (drag, resize, etc.)
         self.window_handle_event(event);
+        if pointer_or_broadcast && self.bar_values() != bars_before {
+            self.editor.borrow_mut().sync_from_scrollbars();
+        }
 
         // Check if bounds changed (resize or move)
         let new_bounds = self.window.bounds();
@@ -517,5 +558,54 @@ mod resize_tests {
         let bigger = Rect::new(0, 1, 100, 40);
         w.set_bounds(bigger);
         assert_eq!(w.editor().bounds(), interior_of(bigger));
+    }
+
+    fn press(w: &mut EditWindow, x: i16, y: i16) {
+        let mut e = Event::mouse(
+            EventType::MouseDown,
+            Point::new(x, y),
+            crate::core::event::MB_LEFT_BUTTON,
+            false,
+        );
+        w.handle_event(&mut e);
+    }
+
+    /// Holding the vertical bar's down arrow repeats (the window forwards
+    /// `CM_MOUSE_AUTO_REPEAT` to its frame children), and the text follows
+    /// every step, not only the first click.
+    /// Matches Borland: `TEditor` follows its bars on `cmScrollBarChanged`.
+    #[test]
+    fn holding_a_bar_arrow_scrolls_the_text() {
+        let mut w = EditWindow::new(Rect::new(0, 0, 40, 12), "t");
+        let text: Vec<String> = (0..100).map(|i| format!("line {i}")).collect();
+        w.editor_mut().set_text(&text.join("\n"));
+        // The v bar spans window rows 1..10; its down arrow is row 9.
+        press(&mut w, 39, 9);
+        assert_eq!(w.v_scrollbar.borrow().get_value(), 1);
+        for _ in 0..15 {
+            w.v_scrollbar.borrow_mut().make_repeat_due();
+            let mut repeat = Event::broadcast(crate::core::command::CM_MOUSE_AUTO_REPEAT);
+            w.handle_event(&mut repeat);
+        }
+        let value = w.v_scrollbar.borrow().get_value();
+        assert_eq!(value, 16, "the bar repeated");
+        assert_eq!(w.editor().cursor().y, 16, "the editor followed the bar");
+        assert!(w.editor().get_delta().y > 0, "the text scrolled");
+    }
+
+    /// A bar the window does not draw (the text fits) takes no clicks.
+    #[test]
+    fn a_hidden_bar_takes_no_clicks() {
+        let mut w = EditWindow::new(Rect::new(0, 0, 40, 12), "t");
+        w.editor_mut().set_text("short");
+        assert!(!w.editor().needs_vertical_scrollbar());
+        // Give the hidden bar a range, so a click would move it.
+        w.v_scrollbar.borrow_mut().set_params(0, 0, 100, 10, 1);
+        press(&mut w, 39, 9);
+        assert_eq!(w.v_scrollbar.borrow().get_value(), 0);
+        let mut repeat = Event::broadcast(crate::core::command::CM_MOUSE_AUTO_REPEAT);
+        w.v_scrollbar.borrow_mut().make_repeat_due();
+        w.handle_event(&mut repeat);
+        assert_eq!(w.v_scrollbar.borrow().get_value(), 0);
     }
 }

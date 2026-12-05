@@ -192,10 +192,10 @@ impl SplitPane {
     fn focus_half(&mut self, second: bool) {
         self.focus_second = second;
         if second {
-            self.first.clear_all_focus();
+            self.first.release_focus();
             self.second.set_initial_focus();
         } else {
-            self.second.clear_all_focus();
+            self.second.release_focus();
             self.first.set_initial_focus();
         }
     }
@@ -316,8 +316,8 @@ impl View for SplitPane {
         if focused {
             self.focus_half(self.focus_second);
         } else {
-            self.first.clear_all_focus();
-            self.second.clear_all_focus();
+            self.first.release_focus();
+            self.second.release_focus();
         }
     }
 

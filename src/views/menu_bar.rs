@@ -11,7 +11,7 @@
 // Borland inheritance: TView → TMenuView → TMenuBar
 // Rust composition: View + MenuViewer → MenuBar
 
-use super::menu_box::MenuBox;
+use super::menu_box::{MenuBox, MenuBoxColors, draw_menu_box, menu_box_rect, menu_box_width};
 use super::menu_viewer::{MenuViewer, MenuViewerState};
 use super::view::{View, ViewCore, write_line_to_terminal};
 use crate::core::command_set;
@@ -84,6 +84,10 @@ pub struct MenuBar {
     menu_state: MenuViewerState, // State for dropdown menu items
     /// Optional right-aligned status marker, re-queried on every draw
     right_indicator: Option<fn() -> Option<String>>,
+    /// The screen's far corner in the bar's space, recorded at each draw:
+    /// drop-downs are kept inside it. `None` before the first draw, when a
+    /// drop-down is placed unclamped.
+    screen_limit: Option<Point>,
 }
 
 impl MenuBar {
@@ -100,6 +104,7 @@ impl MenuBar {
             active_menu_idx: None,
             menu_state: MenuViewerState::new(),
             right_indicator: None,
+            screen_limit: None,
         }
     }
 
@@ -217,14 +222,14 @@ impl MenuBar {
             let current_idx = self.menu_state.current?;
             let menu_idx = self.active_menu_idx?;
 
-            // Position submenu to the right of the dropdown
-            let dropdown_x = self.menu_positions.get(menu_idx).copied().unwrap_or(0);
-            let item_y = 2 + current_idx as i16; // +1 for bar, +1 for top border
+            // Position submenu to the right of the dropdown, as drawn (after
+            // it was kept on screen); `execute` keeps the sub box on screen.
+            let dropdown = self.dropdown_rect(menu_idx)?;
+            let item_y = dropdown.a.y + 1 + current_idx as i16; // below the top border
 
-            // Calculate dropdown width (same math as draw_dropdown)
-            let dropdown_width = Self::dropdown_width(&self.submenus[menu_idx].menu);
-
-            let submenu_x = dropdown_x + dropdown_width as i16 - 1;
+            // The sub box's frame overlaps the right frame of this one by a
+            // column, as before the blank columns were added.
+            let submenu_x = dropdown.b.x - 3;
             let position = Point::new(submenu_x, item_y);
 
             // Create and execute the cascading menu
@@ -241,207 +246,66 @@ impl MenuBar {
     ///
     /// Single source of truth for the dropdown geometry: `draw_dropdown()`,
     /// mouse hit-testing and `get_item_rect()` all use this so the clickable
-    /// area always matches what is drawn on screen.
+    /// area always matches what is drawn on screen. It is the width of a
+    /// `MenuBox` for the same menu (Borland: `TMenuBox::getRect`).
     fn dropdown_width(menu: &Menu) -> usize {
-        let mut max_text_width = 12;
-        let mut max_shortcut_width = 0;
-        for item in &menu.items {
-            match item {
-                MenuItem::Regular {
-                    text,
-                    shortcut,
-                    checked,
-                    ..
-                } => {
-                    // Flag items reserve a column for the check mark
-                    let mark = usize::from(checked.is_some());
-                    let text_len = text.replace('~', "").chars().count() + mark;
-                    max_text_width = max_text_width.max(text_len);
-                    if let Some(s) = shortcut {
-                        max_shortcut_width = max_shortcut_width.max(s.chars().count());
-                    }
-                }
-                MenuItem::SubMenu { text, .. } => {
-                    let text_len = text.replace('~', "").chars().count();
-                    max_text_width = max_text_width.max(text_len + 3); // +3 for arrow
-                }
-                MenuItem::Separator => {}
-            }
-        }
+        menu_box_width(menu)
+    }
 
-        if max_shortcut_width > 0 {
-            max_text_width + 2 + max_shortcut_width + 2
-        } else {
-            max_text_width + 2
-        }
+    /// The box of the drop-down for menu `menu_idx`, blank columns included,
+    /// in the bar's space: one column left of the bar item (so the frame
+    /// stays at the item's column) and below the bar, then moved back on
+    /// screen where it would pass the right or bottom edge. Drawing,
+    /// hit-testing, `get_item_rect` and cascades all use it.
+    ///
+    /// Matches Borland: `TMenuView::execute` (`r.a.x--` for a menu bar
+    /// owner, `r.b = owner->size`) and `TMenuBox::getRect`.
+    fn dropdown_rect(&self, menu_idx: usize) -> Option<Rect> {
+        let menu_x = *self.menu_positions.get(menu_idx)?;
+        let menu = &self.submenus.get(menu_idx)?.menu;
+        let width = Self::dropdown_width(menu) as i16;
+        let height = menu.items.len() as i16 + 2;
+        let origin = Point::new(menu_x - 1, 1);
+        Some(match self.screen_limit {
+            Some(limit) => menu_box_rect(origin, width, height, limit),
+            None => Rect::new(origin.x, origin.y, origin.x + width, origin.y + height),
+        })
     }
 
     /// Draw the dropdown menu
+    ///
+    /// Drawn by the same routine as `MenuBox`, so a drop-down opened from the
+    /// bar looks exactly like a `TMenuBox`.
     fn draw_dropdown(&self, terminal: &mut Terminal, menu_idx: usize) {
         if menu_idx >= self.submenus.len() || menu_idx >= self.menu_positions.len() {
             return;
         }
 
-        let menu_x = self.menu_positions[menu_idx];
-        let menu_y = 1;
+        let Some(rect) = self.dropdown_rect(menu_idx) else {
+            return;
+        };
         let menu = &self.submenus[menu_idx].menu;
 
-        let normal_attr = self.map_color(MENU_NORMAL);
-        let selected_attr = self.map_color(MENU_SELECTED);
-        let disabled_attr = self.map_color(MENU_DISABLED);
-        let shortcut_attr = self.map_color(MENU_SHORTCUT);
+        let colors = MenuBoxColors {
+            normal: self.map_color(MENU_NORMAL),
+            selected: self.map_color(MENU_SELECTED),
+            disabled: self.map_color(MENU_DISABLED),
+            shortcut: self.map_color(MENU_SHORTCUT),
+        };
 
-        // Calculate dropdown width (shared with hit-testing)
-        let dropdown_width = Self::dropdown_width(menu);
-        let dropdown_height = menu.items.len() as i16;
-
-        // Draw top border
-        let mut top_buf = DrawBuffer::new(dropdown_width);
-        top_buf.put_char(0, '┌', normal_attr);
-        for i in 1..dropdown_width - 1 {
-            top_buf.put_char(i, '─', normal_attr);
-        }
-        top_buf.put_char(dropdown_width - 1, '┐', normal_attr);
-        write_line_to_terminal(terminal, menu_x, menu_y, &top_buf);
-
-        // Draw menu items
-        for (i, item) in menu.items.iter().enumerate() {
-            let mut item_buf = DrawBuffer::new(dropdown_width);
-            let is_selected = Some(i) == self.menu_state.current;
-
-            match item {
-                MenuItem::Separator => {
-                    item_buf.put_char(0, '├', normal_attr);
-                    for j in 1..dropdown_width - 1 {
-                        item_buf.put_char(j, '─', normal_attr);
-                    }
-                    item_buf.put_char(dropdown_width - 1, '┤', normal_attr);
-                }
-                MenuItem::Regular {
-                    text,
-                    enabled,
-                    shortcut,
-                    command,
-                    checked,
-                    ..
-                } => {
-                    // Check if command is enabled in BOTH the MenuItem AND the global command_set
-                    let is_enabled_global = command_set::command_enabled(*command);
-                    let is_enabled = *enabled && is_enabled_global;
-
-                    let attr = if is_selected && is_enabled {
-                        selected_attr
-                    } else if !is_enabled {
-                        disabled_attr
-                    } else {
-                        normal_attr
-                    };
-
-                    // Borders and fill
-                    item_buf.put_char(0, '│', normal_attr);
-                    for j in 1..dropdown_width - 1 {
-                        item_buf.put_char(j, ' ', attr);
-                    }
-
-                    // Flag items: a check mark in the first column while the
-                    // flag is on, with the text shifted one column right.
-                    let mut x = 1;
-                    if let Some(is_checked) = checked.map(|f| f()) {
-                        if is_checked {
-                            item_buf.put_char(x, '√', attr);
-                        }
-                        x += 1;
-                    }
-
-                    // Draw text with accelerator
-                    let mut chars = text.chars();
-                    while let Some(ch) = chars.next() {
-                        if x >= dropdown_width - 1 {
-                            break;
-                        }
-                        if ch == '~' {
-                            let item_shortcut_attr = if is_selected && is_enabled {
-                                selected_attr
-                            } else if !is_enabled {
-                                disabled_attr
-                            } else {
-                                shortcut_attr
-                            };
-                            for sc in chars.by_ref() {
-                                if sc == '~' {
-                                    break;
-                                }
-                                if x < dropdown_width - 1 {
-                                    item_buf.put_char(x, sc, item_shortcut_attr);
-                                    x += 1;
-                                }
-                            }
-                        } else {
-                            item_buf.put_char(x, ch, attr);
-                            x += 1;
-                        }
-                    }
-
-                    // Draw shortcut right-aligned
-                    if let Some(shortcut_text) = shortcut {
-                        let shortcut_x =
-                            dropdown_width.saturating_sub(shortcut_text.chars().count() + 1);
-                        for (i, ch) in shortcut_text.chars().enumerate() {
-                            if shortcut_x + i < dropdown_width - 1 {
-                                item_buf.put_char(shortcut_x + i, ch, shortcut_attr);
-                            }
-                        }
-                    }
-
-                    item_buf.put_char(dropdown_width - 1, '│', normal_attr);
-                }
-                MenuItem::SubMenu { text, .. } => {
-                    let attr = if is_selected {
-                        selected_attr
-                    } else {
-                        normal_attr
-                    };
-
-                    item_buf.put_char(0, '│', normal_attr);
-                    for j in 1..dropdown_width - 1 {
-                        item_buf.put_char(j, ' ', attr);
-                    }
-
-                    // Draw text
-                    for (i, ch) in text.replace('~', "").chars().enumerate() {
-                        let x = i + 1;
-                        if x >= dropdown_width - 2 {
-                            break;
-                        }
-                        item_buf.put_char(x, ch, attr);
-                    }
-
-                    // Draw arrow
-                    item_buf.put_char(dropdown_width - 2, '►', attr);
-                    item_buf.put_char(dropdown_width - 1, '│', normal_attr);
-                }
-            }
-
-            write_line_to_terminal(terminal, menu_x, menu_y + 1 + i as i16, &item_buf);
-        }
-
-        // Draw bottom border
-        let mut bottom_buf = DrawBuffer::new(dropdown_width);
-        bottom_buf.put_char(0, '└', normal_attr);
-        for i in 1..dropdown_width - 1 {
-            bottom_buf.put_char(i, '─', normal_attr);
-        }
-        bottom_buf.put_char(dropdown_width - 1, '┘', normal_attr);
-        write_line_to_terminal(terminal, menu_x, menu_y + 1 + dropdown_height, &bottom_buf);
+        // The box is shared with hit-testing
+        draw_menu_box(
+            terminal,
+            rect.a.x,
+            rect.a.y,
+            rect.width() as usize,
+            menu,
+            self.menu_state.current,
+            colors,
+        );
 
         // Draw shadow
-        let shadow_bounds = crate::core::geometry::Rect::new(
-            menu_x,
-            menu_y,
-            menu_x + dropdown_width as i16,
-            menu_y + dropdown_height + 2,
-        );
-        crate::views::view::draw_shadow_bounds(terminal, shadow_bounds);
+        crate::views::view::draw_shadow_bounds(terminal, rect);
     }
 }
 
@@ -521,6 +385,11 @@ impl View for MenuBar {
 
         write_line_to_terminal(terminal, 0, 0, &buf);
 
+        // Drop-downs stay inside the screen (Borland: the owner's size).
+        let (screen_w, screen_h) = terminal.size();
+        let origin = self.core.bounds.a;
+        self.screen_limit = Some(Point::new(screen_w - origin.x, screen_h - origin.y));
+
         // Draw dropdown if active
         if let Some(idx) = self.active_menu_idx {
             self.draw_dropdown(terminal, idx);
@@ -562,26 +431,8 @@ impl View for MenuBar {
                     let mouse_pos = event.mouse.pos;
 
                     // Calculate dropdown bounds
-                    let (dropdown_bounds, item_count) = if menu_idx < self.menu_positions.len() {
-                        if let Some(menu) = self.menu_state.get_menu() {
-                            let menu_x = self.menu_positions[menu_idx];
-                            let menu_y = 1;
-                            let item_count = menu.items.len();
-
-                            // Dropdown bounds: top border + items + bottom border
-                            let bounds = Rect::new(
-                                menu_x,
-                                menu_y,
-                                menu_x + Self::dropdown_width(menu) as i16,
-                                menu_y + 1 + item_count as i16 + 1,
-                            );
-                            (Some(bounds), item_count)
-                        } else {
-                            (None, 0)
-                        }
-                    } else {
-                        (None, 0)
-                    };
+                    let dropdown_bounds = self.dropdown_rect(menu_idx);
+                    let item_count = self.menu_state.get_menu().map_or(0, |m| m.items.len());
 
                     if let Some(bounds) = dropdown_bounds {
                         if bounds.contains(mouse_pos) {
@@ -597,6 +448,8 @@ impl View for MenuBar {
                                     return;
                                 }
                             }
+                            // On the blank column or frame: selects nothing
+                            event.clear();
                         } else {
                             // Clicked outside dropdown - close
                             self.close_menu();
@@ -610,25 +463,8 @@ impl View for MenuBar {
                     let mouse_pos = event.mouse.pos;
 
                     // Calculate dropdown bounds (same as MouseDown)
-                    let (dropdown_bounds, item_count) = if menu_idx < self.menu_positions.len() {
-                        if let Some(menu) = self.menu_state.get_menu() {
-                            let menu_x = self.menu_positions[menu_idx];
-                            let menu_y = 1;
-                            let item_count = menu.items.len();
-
-                            let bounds = Rect::new(
-                                menu_x,
-                                menu_y,
-                                menu_x + Self::dropdown_width(menu) as i16,
-                                menu_y + 1 + item_count as i16 + 1,
-                            );
-                            (Some(bounds), item_count)
-                        } else {
-                            (None, 0)
-                        }
-                    } else {
-                        (None, 0)
-                    };
+                    let dropdown_bounds = self.dropdown_rect(menu_idx);
+                    let item_count = self.menu_state.get_menu().map_or(0, |m| m.items.len());
 
                     if let Some(bounds) = dropdown_bounds {
                         if bounds.contains(mouse_pos) {
@@ -822,16 +658,14 @@ impl MenuViewer for MenuBar {
 
     fn get_item_rect(&self, item_index: usize) -> crate::core::geometry::Rect {
         if let Some(menu_idx) = self.active_menu_idx {
-            if menu_idx < self.menu_positions.len() {
-                let menu_x = self.menu_positions[menu_idx];
-                let menu_y = 1;
-                let width = Self::dropdown_width(&self.submenus[menu_idx].menu) as i16;
-                // Items start at menu_y + 1 (after top border), each is 1 row
+            if let Some(rect) = self.dropdown_rect(menu_idx) {
+                // Items start below the top border, each is 1 row
+                // Matches Borland: `TMenuBox::getItemRect`, columns 2..size.x-2.
                 return crate::core::geometry::Rect::new(
-                    menu_x,
-                    menu_y + 1 + item_index as i16,
-                    menu_x + width,
-                    menu_y + 2 + item_index as i16,
+                    rect.a.x + 2,
+                    rect.a.y + 1 + item_index as i16,
+                    rect.b.x - 2,
+                    rect.a.y + 2 + item_index as i16,
                 );
             }
         }
@@ -871,8 +705,8 @@ mod tests {
         let menu = &bar.submenus[0].menu;
 
         // "Open a very long item name" = 26 chars, shortcut "Ctrl+O" = 6
-        // width = max_text + 2 + max_shortcut + 2 = 26 + 2 + 6 + 2
-        assert_eq!(MenuBar::dropdown_width(menu), 26 + 2 + 6 + 2);
+        // Borland getRect: name + 6 + shortcut + 2
+        assert_eq!(MenuBar::dropdown_width(menu), 26 + 6 + 6 + 2);
     }
 
     #[test]
@@ -885,8 +719,8 @@ mod tests {
 
         assert_eq!(
             rect.b.x - rect.a.x,
-            width,
-            "hit-test rect must span the drawn dropdown width, not a hardcoded 20"
+            width - 4,
+            "hit-test rect spans the box minus the blank column and frame on each side"
         );
         assert!(
             rect.b.x - rect.a.x > 20,
@@ -899,7 +733,7 @@ mod tests {
     #[test]
     fn dropdown_width_counts_characters_not_bytes() {
         let menu = MenuBuilder::new().item("~C~onfiguración", 100).build();
-        assert_eq!(MenuBar::dropdown_width(&menu), 13 + 2);
+        assert_eq!(MenuBar::dropdown_width(&menu), 13 + 6);
     }
 
     /// A click on the first column of a menu opens that menu, not the one
@@ -929,5 +763,216 @@ mod tests {
         );
         bar.handle_event(&mut event);
         assert_eq!(bar.active_menu_idx, Some(1));
+    }
+
+    fn row_text(terminal: &crate::terminal::Terminal, y: i16, x0: i16, x1: i16) -> String {
+        (x0..x1)
+            .map(|x| terminal.read_cell(x, y).map_or('?', |c| c.ch))
+            .collect()
+    }
+
+    /// Matches Borland: `TMenuBox::frameLine`. The frame has a blank column on
+    /// each side, in the normal menu colour, and stays where the item was.
+    #[test]
+    fn dropdown_has_blank_columns_outside_the_frame() {
+        let mut terminal = crate::test_util::test_terminal(60, 10);
+        let menu = MenuBuilder::new()
+            .item_key("~O~pen", 100, "F3")
+            .item_key("E~x~it", 101, "Alt+X")
+            .build();
+        let mut bar = MenuBar::new(Rect::new(0, 0, 60, 1));
+        bar.add_submenu(SubMenu::new("~F~ile", menu));
+        crate::views::view::draw_child(&mut terminal, &mut bar);
+        bar.open_menu(0);
+        crate::views::view::draw_child(&mut terminal, &mut bar);
+
+        let x = bar.menu_positions[0];
+        assert_eq!(x, 1);
+        let w = MenuBar::dropdown_width(&bar.submenus[0].menu) as i16;
+        // Box starts at x - 1 (TMenuView::execute `r.a.x--`), so the frame
+        // stays at the item column; Borland frameChars rows, text at box
+        // column 3 and the shortcut ending at size.x - 3.
+        let top = row_text(&terminal, 1, x - 1, x - 1 + w);
+        assert_eq!(top, format!(" ┌{}┐ ", "─".repeat(w as usize - 4)));
+        let open = row_text(&terminal, 2, x - 1, x - 1 + w);
+        let pad = " ".repeat(w as usize - 6 - "Open".len() - "F3".len());
+        assert_eq!(open, format!(" │ Open{pad}F3 │ "));
+        let exit = row_text(&terminal, 3, x - 1, x - 1 + w);
+        assert!(
+            exit.starts_with(" │ Exit") && exit.ends_with("Alt+X │ "),
+            "{exit:?}"
+        );
+        // Row 3 is not the selected item.
+        let normal = terminal.read_cell(x + 1, 3).unwrap().attr;
+        assert_eq!(terminal.read_cell(x - 1, 2).unwrap().attr, normal);
+        assert_eq!(terminal.read_cell(x - 1 + w - 1, 2).unwrap().attr, normal);
+    }
+
+    /// Matches Borland: `TMenuBox::getItemRect` is columns 2..size.x-2 of the
+    /// box, so the outer blank column and the frame select nothing.
+    #[test]
+    fn dropdown_click_on_blank_column_selects_nothing() {
+        let mut terminal = crate::test_util::test_terminal(60, 10);
+        let mut bar = make_menu_bar();
+        crate::views::view::draw_child(&mut terminal, &mut bar);
+        bar.open_menu(0);
+        bar.menu_state.current = Some(0);
+        let box_x = bar.menu_positions[0] - 1;
+        let w = MenuBar::dropdown_width(&bar.submenus[0].menu) as i16;
+        for x in [box_x, box_x + w - 1] {
+            let mut e = Event::mouse(
+                EventType::MouseDown,
+                Point::new(x, 3),
+                MB_LEFT_BUTTON,
+                false,
+            );
+            bar.handle_event(&mut e);
+            assert_eq!(bar.menu_state.current, Some(0), "click at column {x}");
+        }
+        let mut e = Event::mouse(
+            EventType::MouseDown,
+            Point::new(box_x + 3, 3),
+            MB_LEFT_BUTTON,
+            false,
+        );
+        bar.handle_event(&mut e);
+        assert_eq!(bar.menu_state.current, Some(1));
+    }
+
+    /// Matches Borland: `TMenuBox::getRect` keeps the box on screen: when
+    /// the box would pass the owner's right edge it is moved left so its
+    /// right blank column is the last screen column. Drawing and clicks
+    /// use the same box.
+    #[test]
+    fn a_drop_down_at_the_right_edge_stays_on_screen() {
+        let mut terminal = crate::test_util::test_terminal(30, 12);
+        let mut bar = MenuBar::new(Rect::new(0, 0, 30, 1));
+        bar.add_submenu(SubMenu::new(
+            "~F~ile",
+            MenuBuilder::new().item("~N~ew", 100).build(),
+        ));
+        bar.add_submenu(SubMenu::new(
+            "~W~indow",
+            MenuBuilder::new().item("~T~ile", 101).build(),
+        ));
+        bar.add_submenu(SubMenu::new(
+            "~H~elp",
+            MenuBuilder::new()
+                .item_key("~I~ndex", 102, "Shift+F1")
+                .item_key("~A~bout", 103, "F1")
+                .build(),
+        ));
+        crate::views::view::draw_child(&mut terminal, &mut bar);
+        bar.open_menu(2);
+        crate::views::view::draw_child(&mut terminal, &mut bar);
+
+        let w = MenuBar::dropdown_width(&bar.submenus[2].menu) as i16;
+        assert!(bar.menu_positions[2] - 1 + w > 30, "the menu would not fit");
+        let box_x = 30 - w;
+        let top = row_text(&terminal, 1, box_x, 30);
+        assert_eq!(top, format!(" ┌{}┐ ", "─".repeat(w as usize - 4)));
+        let about = row_text(&terminal, 3, box_x, 30);
+        assert!(about.starts_with(" │ About") && about.ends_with("F1 │ "));
+
+        // A click on the second item's text selects it, and the right
+        // blank column selects nothing.
+        bar.menu_state.current = Some(0);
+        let mut e = Event::mouse(
+            EventType::MouseDown,
+            Point::new(29, 3),
+            MB_LEFT_BUTTON,
+            false,
+        );
+        bar.handle_event(&mut e);
+        assert_eq!(bar.menu_state.current, Some(0));
+        let mut e = Event::mouse(
+            EventType::MouseDown,
+            Point::new(box_x + 3, 3),
+            MB_LEFT_BUTTON,
+            false,
+        );
+        bar.handle_event(&mut e);
+        assert_eq!(bar.menu_state.current, Some(1));
+    }
+
+    /// The same rule bottom-up: a drop-down taller than the room below the
+    /// bar is moved up so its bottom row is the last screen row.
+    #[test]
+    fn a_drop_down_taller_than_the_screen_is_moved_up() {
+        let mut terminal = crate::test_util::test_terminal(40, 6);
+        let mut bar = MenuBar::new(Rect::new(0, 0, 40, 1));
+        let mut menu = MenuBuilder::new();
+        for i in 0..5 {
+            menu = menu.item(&format!("Item {i}"), 100 + i);
+        }
+        bar.add_submenu(SubMenu::new("~F~ile", menu.build()));
+        crate::views::view::draw_child(&mut terminal, &mut bar);
+        bar.open_menu(0);
+        crate::views::view::draw_child(&mut terminal, &mut bar);
+        // 5 items + 2 frame rows = 7 rows on a 6-row screen: rows -1..6.
+        let bottom = row_text(&terminal, 5, 0, 3);
+        assert_eq!(bottom, " └─");
+        assert_eq!(bar.get_item_rect(4).a.y, 4);
+    }
+
+    /// A cascade opened from a drop-down at the right edge is kept on screen
+    /// too (Borland: `TMenuBox::getRect` for every sub box).
+    #[test]
+    fn a_cascade_at_the_right_edge_stays_on_screen() {
+        let mut terminal = crate::test_util::test_terminal(30, 12);
+        let mut bar = MenuBar::new(Rect::new(0, 0, 30, 1));
+        bar.add_submenu(SubMenu::new(
+            "~F~ile",
+            MenuBuilder::new().item("~N~ew", 100).build(),
+        ));
+        let sub = MenuBuilder::new()
+            .item("~F~irst choice", 101)
+            .item("~S~econd choice", 102)
+            .build();
+        bar.add_submenu(SubMenu::new(
+            "~O~ptions",
+            MenuBuilder::new().submenu("~M~ore", 0, sub).build(),
+        ));
+        crate::views::view::draw_child(&mut terminal, &mut bar);
+        bar.open_menu(1);
+        bar.menu_state.current = Some(0);
+        crate::views::view::draw_child(&mut terminal, &mut bar);
+        terminal
+            .event_injector()
+            .send(Event::keyboard(crate::core::event::KB_ESC))
+            .unwrap();
+        assert_eq!(bar.check_cascading_submenu(&mut terminal), Some(0));
+        // The sub box's top row is the "More" row (row 2); it ends with its
+        // blank column at the last screen column.
+        let row = row_text(&terminal, 2, 0, 30);
+        assert!(row.ends_with("┐ "), "{row:?}");
+    }
+
+    /// A drop-down wider than the screen gets a negative origin, as in
+    /// Borland: it draws clipped, without panicking, and clicks still hit
+    /// the items where they are drawn.
+    #[test]
+    fn a_drop_down_wider_than_the_screen_is_clipped_on_the_left() {
+        let mut terminal = crate::test_util::test_terminal(20, 10);
+        let mut bar = make_menu_bar();
+        bar.set_bounds(Rect::new(0, 0, 20, 1));
+        crate::views::view::draw_child(&mut terminal, &mut bar);
+        bar.open_menu(0);
+        crate::views::view::draw_child(&mut terminal, &mut bar);
+        let w = MenuBar::dropdown_width(&bar.submenus[0].menu) as i16;
+        assert!(w > 20);
+        let rect = bar.get_item_rect(1);
+        assert_eq!(rect.b.x, 20 - 2, "the box ends at the screen edge");
+        assert_eq!(rect.a.x, 20 - w + 2);
+        let row = row_text(&terminal, 2, 0, 20);
+        assert!(row.ends_with("Ctrl+O │ "), "{row:?}");
+        let mut e = Event::mouse(
+            EventType::MouseDown,
+            Point::new(5, 3),
+            MB_LEFT_BUTTON,
+            false,
+        );
+        bar.handle_event(&mut e);
+        assert_eq!(bar.menu_state.current, Some(1));
     }
 }

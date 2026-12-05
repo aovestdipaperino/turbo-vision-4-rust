@@ -24,6 +24,11 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;
 
+/// Handle returned by [`Application::add_overlay_widget`], used to take the
+/// widget out again with [`Application::remove_overlay_widget`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct OverlayId(u32);
+
 pub struct Application {
     pub terminal: Terminal,
     pub menu_bar: Option<MenuBar>,
@@ -37,7 +42,9 @@ pub struct Application {
     /// Overlay widgets that need idle processing and are drawn on top of everything
     /// These widgets continue to animate even during modal dialogs
     /// Matches Borland: `TProgram::idle()` continues running during `execView()`
-    pub(crate) overlay_widgets: Vec<Box<dyn View>>,
+    pub(crate) overlay_widgets: Vec<(OverlayId, Box<dyn View>)>,
+    /// Next value handed out as an [`OverlayId`].
+    next_overlay_id: u32,
     // Note: Command set is now stored in thread-local static (command_set module)
     // This matches Borland's architecture where TView::curCommandSet is static
     /// Help file for F1 context-sensitive help
@@ -191,6 +198,7 @@ impl Application {
             current_help_ctx: 0,
             mouse_held: false,
             overlay_widgets: Vec::new(),
+            next_overlay_id: 0,
             help_file: None,
             help_context: HelpContext::new(),
             driver,
@@ -282,8 +290,20 @@ impl Application {
     /// app.add_overlay_widget(widget);
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
-    pub fn add_overlay_widget<V: View + 'static>(&mut self, widget: V) {
-        self.overlay_widgets.push(Box::new(widget));
+    pub fn add_overlay_widget<V: View + 'static>(&mut self, widget: V) -> OverlayId {
+        let id = OverlayId(self.next_overlay_id);
+        self.next_overlay_id += 1;
+        self.overlay_widgets.push((id, Box::new(widget)));
+        id
+    }
+
+    /// Remove an overlay widget added with [`add_overlay_widget`](Self::add_overlay_widget)
+    /// and hand it back, or `None` if `id` is not (or no longer) in the app.
+    /// The widget disappears at the next redraw.
+    pub fn remove_overlay_widget(&mut self, id: OverlayId) -> Option<Box<dyn View>> {
+        let i = self.overlay_widgets.iter().position(|(o, _)| *o == id)?;
+        self.needs_redraw = true;
+        Some(self.overlay_widgets.remove(i).1)
     }
 
     /// Update Desktop bounds to exclude menu bar and status line areas
@@ -592,10 +612,14 @@ impl Application {
             // on top: a view that is not on the desktop is a child of the
             // application here, so its bounds are screen coordinates.
             self.draw_chrome();
+            // The modal view is the desktop's in Borland (execView), so it and
+            // its shadow stop at the desktop's edges.
+            self.terminal.push_clip(self.desktop.bounds());
             Self::draw_child(&mut self.terminal, view);
+            self.terminal.pop_clip();
             // Overlay widgets keep animating during modal loops
             // (Borland: TProgram::idle() continues running during execView()).
-            for widget in &mut self.overlay_widgets {
+            for (_, widget) in &mut self.overlay_widgets {
                 Self::draw_child(&mut self.terminal, widget);
             }
             self.terminal.push_origin(view.bounds().a);
@@ -784,7 +808,7 @@ impl Application {
             // After idle, draw overlay widgets (animations) if any
             // Don't redraw everything, just flush overlay widget changes
             if !self.overlay_widgets.is_empty() {
-                for widget in &mut self.overlay_widgets {
+                for (_, widget) in &mut self.overlay_widgets {
                     widget.draw(&mut self.terminal);
                 }
                 let _ = self.terminal.flush();
@@ -822,7 +846,7 @@ impl Application {
 
         // Draw overlay widgets on top of everything
         // These continue to animate even during modal dialogs
-        for widget in &mut self.overlay_widgets {
+        for (_, widget) in &mut self.overlay_widgets {
             Self::draw_child(&mut self.terminal, widget);
         }
 
@@ -1104,6 +1128,41 @@ impl Application {
         }
     }
 
+    // Localisation
+
+    /// Show Turbo Vision's messages, and those added with
+    /// [`add_translations`](Self::add_translations), in the locale `tag`
+    /// (`"ca"`, `"es-ES"`); returns the locale used first. Call it before
+    /// building menus and dialogs: views keep the text they were made with.
+    /// See [`crate::i18n`].
+    pub fn set_locale(&mut self, tag: &str) -> String {
+        let used = crate::i18n::set_locale(tag);
+        self.needs_redraw();
+        used
+    }
+
+    /// Use the user's locale (`LC_ALL`, `LC_MESSAGES`, `LANG`), or English;
+    /// returns the locale used first. See [`set_locale`](Self::set_locale).
+    pub fn set_locale_from_env(&mut self) -> String {
+        let used = crate::i18n::set_locale_from_env();
+        self.needs_redraw();
+        used
+    }
+
+    /// Add the application's Fluent messages for `locale`, for
+    /// [`crate::i18n::tr`] and the [`tr!`](crate::tr) macro.
+    ///
+    /// # Errors
+    ///
+    /// When `locale` is not a language tag or `source` does not parse.
+    pub fn add_translations(
+        &mut self,
+        locale: &str,
+        source: &str,
+    ) -> std::result::Result<(), crate::i18n::TranslationError> {
+        crate::i18n::add_translations(locale, source)
+    }
+
     // Help System Methods
     // Matches Borland: TProgram help support (tprogram.cc)
 
@@ -1120,8 +1179,12 @@ impl Application {
     /// ```ignore
     /// app.set_help_file("help/manual.md")?;
     /// ```
+    ///
+    /// The version for the current locale wins when it exists: with Catalan
+    /// chosen, `help/manual.ca.md` is loaded instead of `help/manual.md`
+    /// (see [`crate::i18n::localized_path`]).
     pub fn set_help_file(&mut self, path: &str) -> std::io::Result<()> {
-        let help_file = HelpFile::new(path)?;
+        let help_file = HelpFile::new(crate::i18n::localized_path(path))?;
         self.help_file = Some(Rc::new(RefCell::new(help_file)));
         Ok(())
     }
@@ -1152,7 +1215,8 @@ impl Application {
             let y = (height - help_height) / 2;
 
             let bounds = Rect::new(x, y, x + help_width, y + help_height);
-            let mut help_window = HelpWindow::new(bounds, "Help", Rc::clone(help_file));
+            let mut help_window =
+                HelpWindow::new(bounds, &crate::i18n::tr("help-title"), Rc::clone(help_file));
             help_window.show_topic(topic_id);
 
             // Set State::MODAL flag so exec_view runs the modal loop
@@ -1324,7 +1388,7 @@ impl Application {
 
         // Update overlay widgets (animations, etc.)
         // These continue running even during modal dialogs
-        for widget in &mut self.overlay_widgets {
+        for (_, widget) in &mut self.overlay_widgets {
             widget.idle();
         }
 
@@ -1767,6 +1831,7 @@ mod resize_tests {
             needs_redraw: true,
             pending_event: None,
             overlay_widgets: Vec::new(),
+            next_overlay_id: 0,
             mouse_held: false,
             help_file: None,
             help_context: HelpContext::new(),
@@ -2728,6 +2793,43 @@ mod window_key_tests {
     }
 
     #[test]
+    fn a_window_that_is_not_closeable_ignores_alt_f3_and_cm_close() {
+        // Matches Borland: TWindow::setState enables cmClose only with
+        // wfClose, and TWindow::handleEvent ignores cmClose without it.
+        let mut app = app();
+        let mut window = Window::new(Rect::new(1, 1, 30, 10), "Fixed");
+        window.set_closeable(false);
+        let id = app.desktop.add(window);
+        assert!(
+            !command_set::command_enabled(CM_CLOSE),
+            "selecting it does not enable CM_CLOSE"
+        );
+        press(&mut app, KB_ALT_F3, KeyModifiers::empty());
+        assert!(!is_closed(&app, id), "Alt+F3 leaves it open");
+        app.step(&mut (), Some(Event::command(CM_CLOSE)));
+        assert!(!is_closed(&app, id), "a CM_CLOSE command leaves it open");
+
+        // A modal one is not cancelled by CM_CLOSE either.
+        let mut modal = Window::new(Rect::new(1, 1, 30, 10), "Modal");
+        modal.set_closeable(false);
+        modal.set_state(modal.state() | State::MODAL);
+        let mut close = Event::command(CM_CLOSE);
+        modal.handle_event(&mut close);
+        assert_eq!(close.what, EventType::Command, "left for the owner");
+        assert_eq!(
+            crate::views::group::GroupLike::end_state(&modal),
+            0,
+            "the modal loop goes on"
+        );
+
+        // A closeable window still closes.
+        let other = app.desktop.add(Window::new(Rect::new(5, 5, 35, 15), "W"));
+        assert!(command_set::command_enabled(CM_CLOSE));
+        press(&mut app, KB_ALT_F3, KeyModifiers::empty());
+        assert!(is_closed(&app, other), "Alt+F3 closes a closeable window");
+    }
+
+    #[test]
     fn a_status_line_alt_f3_item_closes_the_window() {
         use crate::core::status_data::StatusItemBuilder;
         let mut app = app();
@@ -2981,6 +3083,48 @@ mod cursor_tests {
         }
     }
 
+    /// An overlay that draws an `X` in the top-left cell.
+    struct Marker(crate::views::view::ViewCore);
+
+    impl View for Marker {
+        fn core(&self) -> &crate::views::view::ViewCore {
+            &self.0
+        }
+        fn core_mut(&mut self) -> &mut crate::views::view::ViewCore {
+            &mut self.0
+        }
+        fn draw(&mut self, terminal: &mut Terminal) {
+            let attr = crate::core::palette::Attr::from_u8(0x1F);
+            terminal.write_cell(0, 0, crate::core::draw::Cell::new('X', attr));
+        }
+        fn handle_event(&mut self, _: &mut Event) {}
+        fn get_palette(&self) -> Option<crate::core::palette::Palette> {
+            None
+        }
+        fn as_any(&self) -> &dyn std::any::Any {
+            self
+        }
+        fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
+            self
+        }
+    }
+
+    #[test]
+    fn a_removed_overlay_widget_stops_being_drawn() {
+        let (mut app, _) = app();
+        let id = app.add_overlay_widget(Marker(crate::views::view::ViewCore {
+            bounds: Rect::new(0, 0, 1, 1),
+            ..Default::default()
+        }));
+        app.draw();
+        assert_eq!(app.terminal.read_cell(0, 0).unwrap().ch, 'X');
+
+        assert!(app.remove_overlay_widget(id).is_some());
+        app.draw();
+        assert_ne!(app.terminal.read_cell(0, 0).unwrap().ch, 'X');
+        assert!(app.remove_overlay_widget(id).is_none());
+    }
+
     #[test]
     fn an_idle_overlay_redraw_puts_the_cursor_back() {
         let (mut app, log, at) = logged_app();
@@ -3170,6 +3314,42 @@ mod cursor_tests {
         let (x, y) = drawn_at(&app, "abc");
         assert!(x > 20 && y > 6, "drawn inside the dialog: {:?}", (x, y));
         assert_eq!(*cursor.lock().unwrap(), Some((x + 3, y)));
+    }
+
+    #[test]
+    fn a_modal_view_and_its_shadow_stop_at_the_desktop_edges() {
+        use crate::core::status_data::StatusItemBuilder;
+        let (mut app, _) = app();
+        app.set_status_line(StatusLine::new(
+            Rect::new(0, 24, 80, 25),
+            vec![
+                StatusItemBuilder::new()
+                    .text("~Alt+X~ Exit")
+                    .key("Alt+X")
+                    .command(CM_QUIT)
+                    .build(),
+            ],
+        ));
+        app.draw();
+        let row = |app: &Application, y: i16| -> Vec<_> {
+            (0..80)
+                .map(|x| app.terminal.read_cell(x, y).unwrap())
+                .collect()
+        };
+        let status_before = row(&app, 24);
+        let menu_before = row(&app, 0);
+
+        // Covers rows 1..24, so its shadow reaches row 24, the status line.
+        let mut dialog = Dialog::new(Rect::new(1, 1, 79, 24), "Big");
+        let mut seen = None;
+        app.execute_modal(&mut dialog, |app, _| {
+            seen = Some((row(app, 0), row(app, 24)));
+            ModalTick::End(CM_CANCEL)
+        });
+        let (menu, status) = seen.unwrap();
+        // Matches Borland: execView makes the dialog a desktop child.
+        assert_eq!(status, status_before, "status line untouched");
+        assert_eq!(menu, menu_before, "menu bar untouched");
     }
 
     /// Run a popup over a focused input line whose cursor is at `at`, with

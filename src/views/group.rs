@@ -105,12 +105,102 @@ impl Group {
         }
 
         // Find first focusable child and set focus
+        let old = self.focused_view_id_if_focused();
         for i in 0..self.children.len() {
             if self.children[i].can_focus() {
+                if i != self.focused {
+                    self.clear_all_focus();
+                }
                 self.focused = i;
                 self.children[i].set_focus(true);
+                self.broadcast_focus_change(old);
                 break;
             }
+        }
+    }
+
+    /// The id of the focused child, but only when that child really holds
+    /// `State::FOCUSED` (a group's `focused` index always points somewhere).
+    pub(crate) fn focused_view_id_if_focused(&self) -> Option<ViewId> {
+        let child = self.children.get(self.focused)?;
+        child
+            .state()
+            .contains(State::FOCUSED)
+            .then(|| self.view_ids.get(self.focused).copied())
+            .flatten()
+    }
+
+    /// Tells every child that the focus moved from `old` to the focused
+    /// child: `CM_RELEASED_FOCUS` for the old one (if any), then
+    /// `CM_RECEIVED_FOCUS` for the new one, each carrying the view id in
+    /// `key_code`. Does nothing when the focused child did not change.
+    /// Matches Borland: `TView::setState(sfFocused)` broadcasting
+    /// `cmReleasedFocus` / `cmReceivedFocus` to its owner.
+    pub(crate) fn broadcast_focus_change(&mut self, old: Option<ViewId>) {
+        use crate::core::command::{CM_RECEIVED_FOCUS, CM_RELEASED_FOCUS};
+        let new = self.focused_view_id_if_focused();
+        if old == new {
+            return;
+        }
+        for (command, id) in [(CM_RELEASED_FOCUS, old), (CM_RECEIVED_FOCUS, new)] {
+            let Some(id) = id else { continue };
+            for child in &mut self.children {
+                let mut event = Event::broadcast(command);
+                event.key_code = id.as_u16();
+                child.handle_event(&mut event);
+            }
+        }
+    }
+
+    /// Moves focus to the child at `index` (which must be focusable) and
+    /// broadcasts the change. Does nothing when that child already holds
+    /// the focus (`State::FOCUSED`, or `State::ACTIVE` for a window).
+    ///
+    /// Matches Borland: `TGroup::setCurrent` returns at once when `p` is
+    /// already `current`.
+    pub(crate) fn focus_child(&mut self, index: usize) {
+        if index == self.focused
+            && self.children[index]
+                .state()
+                .intersects(State::FOCUSED | State::ACTIVE)
+        {
+            return;
+        }
+        let old = self.focused_view_id_if_focused();
+        self.clear_all_focus();
+        self.focused = index;
+        self.children[index].set_focus(true);
+        self.broadcast_focus_change(old);
+    }
+
+    /// Takes the focus away from every child, telling the children with
+    /// `CM_RELEASED_FOCUS` (so a label linked to the focused child goes
+    /// dark). The current child stays current, for
+    /// [`restore_focus`](Self::restore_focus).
+    ///
+    /// Matches Borland: `TGroup::setState(sfFocused, False)` passing the
+    /// state to `current`, whose `TView::setState` sends `cmReleasedFocus`.
+    pub(crate) fn release_focus(&mut self) {
+        let old = self.focused_view_id_if_focused();
+        self.clear_all_focus();
+        self.broadcast_focus_change(old);
+    }
+
+    /// Gives the focus back to the current child, telling the children with
+    /// `CM_RECEIVED_FOCUS`. Falls back to the first focusable child when the
+    /// current one cannot take the focus (a group that was never focused,
+    /// whose first child is a label).
+    ///
+    /// Matches Borland: `TGroup::setState(sfFocused, True)` passing the
+    /// state to `current`, which the group keeps while it is unfocused.
+    pub(crate) fn restore_focus(&mut self) {
+        let old = self.focused_view_id_if_focused();
+        match self.children.get_mut(self.focused) {
+            Some(child) if child.can_focus() => {
+                child.set_focus(true);
+                self.broadcast_focus_change(old);
+            }
+            _ => self.set_initial_focus(),
         }
     }
 
@@ -138,9 +228,7 @@ impl Group {
 
     pub fn set_focus_to(&mut self, index: usize) {
         if index < self.children.len() && self.children[index].can_focus() {
-            self.clear_all_focus();
-            self.focused = index;
-            self.children[index].set_focus(true);
+            self.focus_child(index);
         }
     }
 
@@ -154,9 +242,7 @@ impl Group {
     pub fn focus_by_view_id(&mut self, view_id: ViewId) -> bool {
         if let Some(index) = self.view_ids.iter().position(|&id| id == view_id) {
             if self.children[index].can_focus() {
-                self.clear_all_focus();
-                self.focused = index;
-                self.children[index].set_focus(true);
+                self.focus_child(index);
                 return true;
             }
         }
@@ -267,6 +353,8 @@ impl Group {
                     if self.children[idx].can_focus() {
                         self.focused = idx;
                         self.children[idx].set_focus(true);
+                        // The old focused child is gone: only "received".
+                        self.broadcast_focus_change(None);
                         break;
                     }
                 }
@@ -406,11 +494,13 @@ impl Group {
             }
         }
 
+        let old = self.focused_view_id_if_focused();
         if self.focused < self.children.len() {
             self.children[self.focused].set_focus(false);
         }
         self.focused = candidate;
         self.children[self.focused].set_focus(true);
+        self.broadcast_focus_change(old);
     }
 
     pub fn select_previous(&mut self) {
@@ -436,11 +526,13 @@ impl Group {
             }
         }
 
+        let old = self.focused_view_id_if_focused();
         if self.focused < self.children.len() {
             self.children[self.focused].set_focus(false);
         }
         self.focused = candidate;
         self.children[self.focused].set_focus(true);
+        self.broadcast_focus_change(old);
     }
 }
 
@@ -591,18 +683,14 @@ pub trait GroupLike: View {
                             self.group().view_ids.iter().position(|&id| id == link_id)
                         {
                             if self.group_mut().children[link_index].can_focus() {
-                                self.group_mut().clear_all_focus();
-                                self.group_mut().focused = link_index;
-                                self.group_mut().children[link_index].set_focus(true);
+                                self.group_mut().focus_child(link_index);
                                 event.clear(); // Event consumed by focus transfer
                                 return;
                             }
                         }
                     } else if self.group_mut().children[i].can_focus() {
                         // Regular focusable view - give it focus
-                        self.group_mut().clear_all_focus();
-                        self.group_mut().focused = i;
-                        self.group_mut().children[i].set_focus(true);
+                        self.group_mut().focus_child(i);
                     }
                 }
 
@@ -1287,6 +1375,9 @@ mod tests {
         let events = std::rc::Rc::clone(&child.events);
         group.add(child);
         group.set_initial_focus();
+        // Taking the focus broadcasts cmReceivedFocus; only positional events
+        // are under test here.
+        events.borrow_mut().clear();
 
         // MouseDown on empty group area (outside the child at 0,0-10,5)
         let mut event = Event::mouse(EventType::MouseDown, Point::new(50, 20), 1, false);
@@ -1838,5 +1929,208 @@ mod tests {
         assert!(group.focus_by_view_id(second));
         assert_eq!(group.focused_view_id(), Some(second));
         assert_ne!(group.focused_view_id(), first);
+    }
+
+    type FocusLog = std::rc::Rc<std::cell::RefCell<Vec<(u16, u16)>>>;
+
+    /// A focusable probe that records the focus broadcasts it sees.
+    struct FocusProbe(ViewCore, FocusLog);
+
+    impl View for FocusProbe {
+        fn core(&self) -> &ViewCore {
+            &self.0
+        }
+        fn core_mut(&mut self) -> &mut ViewCore {
+            &mut self.0
+        }
+        fn draw(&mut self, _: &mut Terminal) {}
+        fn handle_event(&mut self, event: &mut Event) {
+            use crate::core::command::{CM_RECEIVED_FOCUS, CM_RELEASED_FOCUS};
+            if event.what == EventType::Broadcast
+                && (event.command == CM_RECEIVED_FOCUS || event.command == CM_RELEASED_FOCUS)
+            {
+                self.1.borrow_mut().push((event.command, event.key_code));
+            }
+        }
+        fn can_focus(&self) -> bool {
+            true
+        }
+        fn get_palette(&self) -> Option<crate::core::palette::Palette> {
+            None
+        }
+        fn as_any(&self) -> &dyn std::any::Any {
+            self
+        }
+        fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
+            self
+        }
+    }
+
+    /// A group of two focus probes (and their ids) sharing one log.
+    fn probe_group() -> (Group, ViewId, ViewId, FocusLog) {
+        let seen: FocusLog = FocusLog::default();
+        let mut group = Group::new(Rect::new(0, 0, 20, 5));
+        let a = group.add(FocusProbe(
+            ViewCore::new(Rect::new(0, 0, 5, 1)),
+            std::rc::Rc::clone(&seen),
+        ));
+        let b = group.add(FocusProbe(
+            ViewCore::new(Rect::new(0, 1, 5, 2)),
+            std::rc::Rc::clone(&seen),
+        ));
+        (group, a, b, seen)
+    }
+
+    #[test]
+    fn focus_changes_are_broadcast_to_every_child() {
+        use crate::core::command::{CM_RECEIVED_FOCUS, CM_RELEASED_FOCUS};
+        let (mut group, a, b, seen) = probe_group();
+        group.set_initial_focus();
+        // Initial focus: only "received", for the first child.
+        assert_eq!(
+            *seen.borrow(),
+            vec![
+                (CM_RECEIVED_FOCUS, a.as_u16()),
+                (CM_RECEIVED_FOCUS, a.as_u16())
+            ]
+        );
+        seen.borrow_mut().clear();
+        assert!(group.focus_by_view_id(b));
+        // Both probes get both broadcasts: released(a) then received(b).
+        assert_eq!(
+            *seen.borrow(),
+            vec![
+                (CM_RELEASED_FOCUS, a.as_u16()),
+                (CM_RELEASED_FOCUS, a.as_u16()),
+                (CM_RECEIVED_FOCUS, b.as_u16()),
+                (CM_RECEIVED_FOCUS, b.as_u16()),
+            ]
+        );
+    }
+
+    #[test]
+    fn refocusing_the_focused_child_broadcasts_nothing() {
+        let (mut group, a, _b, seen) = probe_group();
+        group.set_initial_focus();
+        seen.borrow_mut().clear();
+        assert!(group.focus_by_view_id(a));
+        group.set_focus_to(0);
+        assert!(seen.borrow().is_empty());
+    }
+
+    #[test]
+    fn tab_traversal_broadcasts_the_focus_change() {
+        use crate::core::command::{CM_RECEIVED_FOCUS, CM_RELEASED_FOCUS};
+        let (mut group, a, b, seen) = probe_group();
+        group.set_initial_focus();
+        seen.borrow_mut().clear();
+        group.select_next();
+        assert_eq!(
+            seen.borrow().iter().step_by(2).copied().collect::<Vec<_>>(),
+            vec![
+                (CM_RELEASED_FOCUS, a.as_u16()),
+                (CM_RECEIVED_FOCUS, b.as_u16())
+            ]
+        );
+        seen.borrow_mut().clear();
+        group.select_previous();
+        assert_eq!(
+            seen.borrow().iter().step_by(2).copied().collect::<Vec<_>>(),
+            vec![
+                (CM_RELEASED_FOCUS, b.as_u16()),
+                (CM_RECEIVED_FOCUS, a.as_u16())
+            ]
+        );
+    }
+
+    #[test]
+    fn removing_the_focused_child_broadcasts_received_for_the_successor() {
+        use crate::core::command::CM_RECEIVED_FOCUS;
+        let (mut group, _a, b, seen) = probe_group();
+        group.set_initial_focus();
+        seen.borrow_mut().clear();
+        group.remove(0);
+        // Only the survivor is left to hear it, and it is told it got focus.
+        assert_eq!(*seen.borrow(), vec![(CM_RECEIVED_FOCUS, b.as_u16())]);
+    }
+
+    /// A window-like probe: selecting it sets `State::ACTIVE` only (as
+    /// `Window` does), and it counts the `set_focus` calls it gets.
+    struct SelectProbe(ViewCore, std::rc::Rc<std::cell::Cell<usize>>);
+
+    impl View for SelectProbe {
+        fn core(&self) -> &ViewCore {
+            &self.0
+        }
+        fn core_mut(&mut self) -> &mut ViewCore {
+            &mut self.0
+        }
+        fn draw(&mut self, _: &mut Terminal) {}
+        fn handle_event(&mut self, _: &mut Event) {}
+        fn can_focus(&self) -> bool {
+            true
+        }
+        fn set_focus(&mut self, focused: bool) {
+            self.1.set(self.1.get() + 1);
+            self.set_state_flag(State::ACTIVE, focused);
+        }
+        fn get_palette(&self) -> Option<crate::core::palette::Palette> {
+            None
+        }
+        fn as_any(&self) -> &dyn std::any::Any {
+            self
+        }
+        fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
+            self
+        }
+    }
+
+    #[test]
+    fn focusing_the_focused_child_again_changes_nothing() {
+        // Matches Borland: TGroup::setCurrent returns at once when `p` is
+        // already current, so a click on the selected window does not
+        // deselect and reselect it.
+        let calls = std::rc::Rc::new(std::cell::Cell::new(0));
+        let mut group = Group::new(Rect::new(0, 0, 20, 5));
+        group.add(SelectProbe(
+            ViewCore::new(Rect::new(0, 0, 5, 1)),
+            std::rc::Rc::clone(&calls),
+        ));
+        group.focus_child(0);
+        let after_first = calls.get();
+        group.focus_child(0);
+        group.set_focus_to(0);
+        assert_eq!(
+            calls.get(),
+            after_first,
+            "an already selected child is left alone"
+        );
+
+        let (mut group, _a, _b, seen) = probe_group();
+        group.focus_child(1);
+        seen.borrow_mut().clear();
+        group.focus_child(1);
+        assert!(seen.borrow().is_empty(), "no focus broadcast");
+    }
+
+    #[test]
+    fn release_and_restore_focus_keep_the_current_child() {
+        use crate::core::command::{CM_RECEIVED_FOCUS, CM_RELEASED_FOCUS};
+        let (mut group, _a, b, seen) = probe_group();
+        group.focus_child(1);
+        seen.borrow_mut().clear();
+        group.release_focus();
+        assert!(!group.child_at(1).is_focused());
+        assert_eq!(
+            seen.borrow().iter().step_by(2).copied().collect::<Vec<_>>(),
+            vec![(CM_RELEASED_FOCUS, b.as_u16())]
+        );
+        seen.borrow_mut().clear();
+        group.restore_focus();
+        assert!(group.child_at(1).is_focused());
+        assert_eq!(
+            seen.borrow().iter().step_by(2).copied().collect::<Vec<_>>(),
+            vec![(CM_RECEIVED_FOCUS, b.as_u16())]
+        );
     }
 }
