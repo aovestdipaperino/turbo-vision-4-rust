@@ -8,15 +8,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
-- `Application::add_overlay_widget` now returns an `OverlayId`, and the new
-  `Application::remove_overlay_widget(id)` takes the widget out again and hands
-  it back (`None` if it is already gone). Existing callers that ignore the
-  return value are unaffected.
+- `Application::add_overlay_widget` now returns an `OverlayId` (`Copy`, `Eq`
+  and `Hash`), and the new `Application::remove_overlay_widget(id)` takes the
+  widget out again and hands it back (`None` if it is already gone). Callers
+  that ignore the return value as a statement compile unchanged; a call used
+  as a `()` expression (the tail of a closure or `match` arm) needs a `;`.
 - `Window::set_closeable(false)`, `Dialog::set_closeable`, `Frame::set_closeable`
-  and `closeable(bool)` on `WindowBuilder` and `DialogBuilder` hide the close
-  icon `[■]`: the three cells show the frame line and a click there is an
-  ordinary frame click (it starts a drag, never `CM_CLOSE`). Matches Borland:
-  `TFrame::draw` with `wfClose` clear.
+  and `closeable(bool)` on `WindowBuilder` and `DialogBuilder` make a window
+  that cannot be closed, as Borland's `wfClose` flag: the close icon `[■]` is
+  not drawn (the three cells show the frame line and a click there is an
+  ordinary frame click that starts a drag), `CM_CLOSE` is not enabled while the
+  window is selected, and the window ignores `CM_CLOSE` from Alt+F3, a menu
+  item or the status line. A modal dialog that cannot close is not cancelled
+  by `CM_CLOSE` either; Esc still cancels it. `Frame::is_closeable` reads the
+  flag. Matches Borland: `TFrame::draw`, `TWindow::setState` and
+  `TWindow::handleEvent` with `wfClose` clear.
+- `core::palette::LABEL_SHORTCUT_SELECTED`, the palette index of a lit
+  label's shortcut letter (Borland: the high byte of `TLabel::draw`'s
+  `getColor(0x0402)`).
 - A `Group` now broadcasts `CM_RELEASED_FOCUS` (for the child that lost the
   focus) and `CM_RECEIVED_FOCUS` (for the child that gained it) to all its
   children whenever the focused child changes, by Tab, mouse click,
@@ -54,12 +63,46 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   opens one column left of the bar item, so its frame stays where it was.
   Matches Borland: `TMenuBox::frameLine`, `getRect`, `getItemRect`,
   `TMenuView::execute`.
+  An item's shortcut text is drawn in the item's own colour (normal, selected
+  or disabled) rather than the accelerator colour, and a submenu item
+  highlights its `~X~` accelerator like any other item. `MenuBox::new(point,
+  menu)` takes `point` as the box's blank column, so the frame is drawn at
+  `point.x + 1`, and the box has Borland's width.
+- Menu boxes are kept on screen: a drop-down under a bar item near the right
+  edge, a cascade, or a `MenuBox` opened near an edge is moved left (or up)
+  so its blank column (or bottom row) is the last one on screen, instead of
+  running off it. Clicks hit the items where they are drawn. Matches Borland:
+  `TMenuBox::getRect` (`if (r.a.x + w < r.b.x) r.b.x = r.a.x + w; else
+  r.a.x = r.b.x - w;`, and the same for `y`).
+- A window that loses the selection takes the focus from its current view
+  and tells its children (`CM_RELEASED_FOCUS`), so the labels of an inactive
+  window are dark; the view stays current, and reactivating the window focuses
+  the same field again (`CM_RECEIVED_FOCUS`) where it used to jump to the
+  first one. `TabbedPane` pages and `SplitPane` halves release the focus the
+  same way, and a `TabbedPane` page keeps its current control. Clicking the
+  selected window no longer reselects it. Matches Borland:
+  `TGroup::setState(sfFocused)` and `TGroup::setCurrent`.
+- The input box leaves a blank column of the dialog between its prompt and
+  its field. Matches Borland: `inputBox` (label at `2..3+len`, input line at
+  `4+len`).
 
 ### Fixed
 - Views added with `Window::add_frame_child` (scroll bars on the frame) now
   receive the mouse and the `CM_MOUSE_AUTO_REPEAT` broadcast, as any child of
   `TWindow` does. A click on one no longer drags the window, and a thumb drag
   keeps its mouse capture until the button is released.
+- In a window on the desktop, only the label of the focused field is lit. A
+  click on another field (or anywhere in the selected window) used to leave
+  two or three labels lit, because the window was deselected and reselected
+  on every click without telling its labels.
+- Holding an `EditWindow` scroll bar arrow scrolls the text, not only the
+  thumb, and a scroll bar the window does not draw (the text fits) takes no
+  clicks.
+- A `ListBox` with a linked scroll bar keeps a focus set through `ListViewer`
+  (`set_focused_item`, `select_item`) instead of taking the bar's old value
+  back, and the bar follows it.
+- `Group::set_initial_focus` takes the focus from the previously focused
+  child, and `Window::set_focus_to_child` tells the old child's label.
 
 ## [4.2.0] - 2026-11-27
 
