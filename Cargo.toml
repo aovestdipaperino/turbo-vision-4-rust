@@ -79,8 +79,6 @@ unic-langid = { version = "0.9", optional = true }
 
 [dev-dependencies]
 tempfile = "3.27"
-# The integration tests use `test_util::test_terminal`.
-turbo-vision = { path = ".", features = ["test-util"] }
 
 # Profile optimizations for release builds
 [profile.release]
