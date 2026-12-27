@@ -570,6 +570,11 @@ impl View for MenuBar {
 
                 // Handle dropdown navigation
                 if let Some(menu_idx) = self.active_menu_idx {
+                    // Up, Down and accelerators come from the MenuViewer
+                    // trait; an accelerator goes on below as Enter.
+                    if self.handle_menu_event(event) {
+                        return;
+                    }
                     match event.key_code {
                         KB_ESC | KB_ESC_ESC => {
                             self.close_menu();
@@ -621,10 +626,7 @@ impl View for MenuBar {
                             }
                             event.clear();
                         }
-                        _ => {
-                            // Use MenuViewer trait for Up/Down/Accelerators
-                            self.handle_menu_event(event);
-                        }
+                        _ => {}
                     }
                 }
             }
@@ -974,5 +976,52 @@ mod tests {
         );
         bar.handle_event(&mut e);
         assert_eq!(bar.menu_state.current, Some(1));
+    }
+
+    /// Matches Borland: `TMenuView::execute`, where a letter selects its item.
+    #[test]
+    fn a_letter_runs_its_item_and_closes_the_menu() {
+        const FIRST: u16 = 535;
+        const SECOND: u16 = 536;
+        command_set::enable_command(FIRST);
+        command_set::enable_command(SECOND);
+        let sub = MenuBuilder::new().item("~D~eep", FIRST).build();
+        let menu = MenuBuilder::new()
+            .item("~F~irst", FIRST)
+            .item("~S~econd", SECOND)
+            .submenu("~M~ore", 0, sub)
+            .build();
+        let mut bar = MenuBar::new(Rect::new(0, 0, 40, 1));
+        bar.add_submenu(SubMenu::new("~F~ile", menu));
+
+        bar.open_menu(0);
+        let mut event = Event::text('x');
+        bar.handle_event(&mut event);
+        assert!(bar.is_open(), "no item has this letter");
+
+        let mut event = Event::text('S');
+        bar.handle_event(&mut event);
+        assert_eq!(event.what, EventType::Command);
+        assert_eq!(event.command, SECOND);
+        assert!(!bar.is_open());
+
+        // As with Enter, the event is left for check_cascading_submenu.
+        bar.open_menu(0);
+        let mut event = Event::text('m');
+        bar.handle_event(&mut event);
+        assert_eq!(event.what, EventType::Keyboard);
+        assert_eq!(bar.menu_state.current, Some(2));
+        assert!(bar.is_open());
+
+        // Alt with a letter is for the bar, not for the open menu.
+        bar.add_submenu(SubMenu::new(
+            "~S~earch",
+            MenuBuilder::new().item("~N~ext", FIRST).build(),
+        ));
+        bar.open_menu(0);
+        let mut event = Event::keyboard(crate::core::event::KB_ALT_S);
+        bar.handle_event(&mut event);
+        assert_ne!(event.what, EventType::Command);
+        assert!(bar.is_open());
     }
 }

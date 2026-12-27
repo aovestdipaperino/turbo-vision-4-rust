@@ -748,4 +748,27 @@ mod tests {
             .collect();
         assert!(top.starts_with(" ┌─") && top.ends_with("─┐ "), "{top:?}");
     }
+
+    #[test]
+    fn a_letter_runs_its_item() {
+        const FIRST: CommandId = 533;
+        const SECOND: CommandId = 534;
+        command_set::enable_command(FIRST);
+        command_set::enable_command(SECOND);
+        let menu = MenuBuilder::new()
+            .item("~F~irst", FIRST)
+            .item("~S~econd", SECOND)
+            .build();
+        let mut menubox = MenuBox::new(Point::new(0, 0), menu);
+
+        let mut event = Event::text('s');
+        menubox.handle_event(&mut event);
+        assert_eq!(event.what, EventType::Command);
+        assert_eq!(event.command, SECOND);
+
+        command_set::disable_command(FIRST);
+        let mut event = Event::text('f');
+        menubox.handle_event(&mut event);
+        assert_eq!(event.what, EventType::Nothing, "a disabled command");
+    }
 }

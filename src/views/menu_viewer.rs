@@ -310,12 +310,14 @@ pub trait MenuViewer: View {
                         false
                     }
                     _ => {
-                        // Check for accelerator key (any typed character)
+                        // A typed accelerator letter runs its item: it is
+                        // highlighted, and the key becomes the Enter that
+                        // activates it - handled by subclass.
+                        // Matches Borland: TMenuView::execute (doSelect)
                         if let Some(ch) = event.typed_char() {
                             if let Some(idx) = self.find_item_by_char(ch) {
                                 self.set_current_item(Some(idx));
-                                event.clear();
-                                return true;
+                                *event = Event::keyboard(KB_ENTER);
                             }
                         }
                         false

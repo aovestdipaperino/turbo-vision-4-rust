@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- A letter typed in an open menu runs its item, as Enter does on the
+  highlighted one; it only moved the highlight. This holds for `MenuBar` and
+  `MenuBox`; `MenuViewer::handle_menu_event` turns the letter into `KB_ENTER`
+  and returns `false`. Matches Borland: `TMenuView::execute`.
+- While a menu of the bar is open, keys it does not use no longer reach the
+  window below it.
+
 ## [4.3.0] - 2026-12-05
 
 ### Added
