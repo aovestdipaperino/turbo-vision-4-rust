@@ -403,6 +403,42 @@ impl Application {
         }
     }
 
+    /// Give the entries of the application palette full attributes, true
+    /// colors included, and redraw if they changed.
+    ///
+    /// `colors[0]` is entry 1 of the palette (see `CP_APP_COLOR` for what each
+    /// entry colors). They go before the palette of
+    /// [`set_palette`](Self::set_palette), which still gives every entry past
+    /// their end. `None` removes them.
+    ///
+    /// ```rust,no_run
+    /// # use turbo_vision::app::Application;
+    /// use turbo_vision::core::palette::{Attr, TvColor, palettes};
+    ///
+    /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
+    /// let mut app = Application::new()?;
+    /// // Start from the palette in force and change single entries.
+    /// let mut colors: Vec<Attr> = palettes::get_app_palette()
+    ///     .into_iter()
+    ///     .map(Attr::from_u8)
+    ///     .collect();
+    /// colors[1] = Attr::new(
+    ///     TvColor::Rgb { r: 230, g: 230, b: 230 },
+    ///     TvColor::Rgb { r: 40, g: 44, b: 52 },
+    /// ); // entry 2: menus and status line
+    /// app.set_colors(Some(colors));
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn set_colors(&mut self, colors: Option<Vec<crate::core::palette::Attr>>) {
+        use crate::core::palette::palettes;
+
+        if colors != palettes::get_custom_colors() {
+            palettes::set_custom_colors(colors);
+            self.needs_redraw = true;
+        }
+    }
+
     /// Queue an event to be returned before the next terminal poll.
     ///
     /// Matches Borland `TProgram::putEvent`: a single-slot pending event that
@@ -3542,5 +3578,61 @@ mod cursor_tests {
         app.terminal.hide_cursor().unwrap();
         app.terminal.flush().unwrap();
         assert_eq!(*log.lock().unwrap(), vec![Op::Hide, Op::Flush]);
+    }
+
+    /// `set_colors` reaches views through every kind of palette chain, takes
+    /// true colors unchanged, and leaves the rest to the palette.
+    #[test]
+    fn colors_replace_the_entries_of_the_palette() {
+        use crate::core::palette::{Attr, TvColor, palettes};
+
+        let rgb = |n: u8| {
+            Attr::new(
+                TvColor::Rgb { r: n, g: 1, b: 2 },
+                TvColor::Rgb { r: 3, g: 4, b: n },
+            )
+        };
+        let mut app = Application::with_terminal(crate::test_util::test_terminal(80, 25));
+        app.set_status_line(StatusLine::new(Rect::new(0, 24, 80, 25), vec![]));
+        app.desktop.add(Window::new(Rect::new(0, 0, 20, 6), "W"));
+        let mut dialog = Dialog::new(Rect::new(30, 2, 60, 10), "D");
+        dialog.add(Button::new(Rect::new(3, 3, 13, 5), "B", 100, false));
+        app.desktop.add(dialog);
+        let screen = |app: &mut Application| {
+            app.draw();
+            (0..25)
+                .flat_map(|y| (0..80).map(move |x| (x, y)))
+                .map(|(x, y)| app.terminal.read_cell(x, y).unwrap().attr)
+                .collect::<Vec<_>>()
+        };
+        let before = screen(&mut app);
+
+        app.needs_redraw = false;
+        app.set_colors(Some((1..=63).map(rgb).collect()));
+        assert!(app.needs_redraw);
+        let colored = screen(&mut app);
+        // The status line has entry 2, a blue window's passive frame 8, a
+        // dialog's background and its button's shadow 32 to 63.
+        assert_eq!(colored[24 * 80 + 40], rgb(2));
+        assert_eq!(colored[80], rgb(8));
+        let of_dialog = (32..=63).map(rgb).collect::<Vec<_>>();
+        assert!(of_dialog.contains(&colored[5 * 80 + 32]));
+        assert!(
+            (0..80 * 25).any(|i| of_dialog.iter().any(|a| a.swap() == colored[i])),
+            "the button's shadow"
+        );
+
+        // A short list leaves the other entries to the palette.
+        app.set_colors(Some(vec![rgb(1), rgb(2)]));
+        let short = screen(&mut app);
+        assert_eq!(short[24 * 80 + 40], rgb(2));
+        assert_eq!(short[80], before[80]);
+
+        app.set_colors(None);
+        assert_eq!(screen(&mut app), before);
+        app.needs_redraw = false;
+        app.set_colors(None);
+        assert!(!app.needs_redraw, "nothing changed");
+        assert_eq!(palettes::get_custom_colors(), None);
     }
 }

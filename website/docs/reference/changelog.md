@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Themes with true colors.** `Application::set_colors` gives the entries of the
+  application palette as `Attr`s, so a theme may use `TvColor::Rgb` and styles.
+  An entry without one still comes from the byte palette, and nothing changes
+  until it is called.
+
 ## [4.3.0] - 2026-12-05
 
 ### Added

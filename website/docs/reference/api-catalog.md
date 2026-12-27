@@ -66,6 +66,11 @@ Comprehensive catalog of all public structs, traits, and their public methods in
 - `from_u8(byte: u8) -> Self` - Create from byte representation
 - `to_u8(self) -> u8` - Convert to byte representation
 
+#### Application Palette (palettes module)
+- `set_custom_palette(palette: Option<Vec<u8>>)` / `get_app_palette() -> Vec<u8>` - The palette in bytes
+- `set_custom_colors(colors: Option<Vec<Attr>>)` / `get_custom_colors() -> Option<Vec<Attr>>` - Attributes that go before it, entry by entry
+- `get_app_color(index: u8) -> Option<Attr>` - One entry (1-based), as `map_color` uses it
+
 #### Color Constants (colors module)
 - NORMAL, HIGHLIGHTED, SELECTED, DISABLED
 - MENU_NORMAL, MENU_SELECTED, MENU_DISABLED, MENU_SHORTCUT
@@ -1970,6 +1975,7 @@ Application structure and event loop implementation.
 - `needs_redraw(&mut self)` - Request a full redraw on the next frame Call this after changing the palette or other global settings
 - `handle_redraw(&mut self)` - Handle a full screen redraw (terminal resize, palette change, etc.).
 - `set_palette(&mut self, palette: Option<Vec<u8>>)` - Set a custom application palette and automatically trigger redraw if changed Pass None to reset to the default Borland palette
+- `set_colors(&mut self, colors: Option<Vec<Attr>>)` - Give the entries of the application palette full attributes, true colors included; entries past the end come from the palette
 - `put_event(&mut self, event: Event)` - Queue an event to be returned before the next terminal poll.
 - `poll_event_or_quit(&mut self) -> Option<Event>` - The next event: the one queued by [`put_event`](Self::put_event) if there is one, otherwise whatever the terminal's backend returns within 20 ms.
 - `get_event(&mut self) -> Option<Event>` - Get an event (with drawing) Matches Borland/Magiblot: TProgram::getEvent() (tprogram.cc:105-174) This is called by modal views' execute() methods.

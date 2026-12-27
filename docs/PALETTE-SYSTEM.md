@@ -486,6 +486,31 @@ let current = palettes::get_app_palette();
 app.needs_redraw();
 ```
 
+### True Colors
+
+The palette is made of bytes: 16 foreground and 16 background colors. A theme
+with other colors gives the same entries as attributes:
+
+```rust
+use turbo_vision::core::palette::{Attr, TvColor, palettes};
+
+let mut colors: Vec<Attr> = palettes::get_app_palette()
+    .into_iter()
+    .map(Attr::from_u8)
+    .collect();
+colors[1] = Attr::new(
+    TvColor::Rgb { r: 230, g: 230, b: 230 },
+    TvColor::Rgb { r: 40, g: 44, b: 52 },
+); // entry 2: menus and status line
+app.set_colors(Some(colors));
+```
+
+`map_color()` takes an entry from these colors first, and from the byte palette
+when the list is shorter. The palettes of the views are unchanged: they still
+map to entry numbers. Views with a fixed attribute, such as the desktop's
+`Background`, follow neither. `palettes::set_custom_colors()` is the low-level
+call without the redraw.
+
 ### Testing and Validation
 
 The palette system includes comprehensive regression tests:
