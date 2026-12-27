@@ -11,13 +11,14 @@ use super::group::{Group, GroupLike};
 use super::help_file::HelpFile;
 use super::help_viewer::HelpViewer;
 use super::shared::Shared;
+use super::view::View;
 use super::window::{Window, WindowLike};
 use crate::core::command::{CM_CANCEL, CommandId};
 use crate::core::event::{
     Event, EventType, KB_ALT_F1, KB_BACKSPACE, KB_ENTER, KB_ESC, MB_LEFT_BUTTON,
 };
 use crate::core::geometry::{Point, Rect};
-use crate::core::state::StateFlags;
+use crate::core::state::{Grow, StateFlags};
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -51,9 +52,10 @@ impl HelpWindow {
 
         // Viewer fills the window interior
         let viewer_bounds = Rect::new(1, 1, bounds.width() - 2, bounds.height() - 2);
-        let viewer = Rc::new(RefCell::new(
-            HelpViewer::new(viewer_bounds).with_scrollbar(),
-        ));
+        let mut viewer = HelpViewer::new(viewer_bounds).with_scrollbar();
+        // and grows with it (Borland: growMode = gfGrowHiX | gfGrowHiY)
+        viewer.set_grow_mode(Grow::HI_X | Grow::HI_Y);
+        let viewer = Rc::new(RefCell::new(viewer));
 
         // Insert viewer as a child of window (matches Borland's window->insert(viewer))
         window.add(Shared::new(Rc::clone(&viewer)));
@@ -244,19 +246,6 @@ impl WindowLike for HelpWindow {
 }
 
 crate::impl_view_for_window!(HelpWindow {
-    fn set_bounds(&mut self, bounds: Rect) {
-        self.window_set_bounds(bounds);
-        // Update viewer bounds to match window interior (ABSOLUTE coordinates)
-        // The viewer needs absolute screen coordinates, not relative to window
-        let viewer_bounds = Rect::new(
-            bounds.a.x + 1,
-            bounds.a.y + 1,
-            bounds.b.x - 1,
-            bounds.b.y - 1,
-        );
-        self.viewer.borrow_mut().set_bounds(viewer_bounds);
-    }
-
     fn handle_event(&mut self, event: &mut Event) {
         match event.what {
             EventType::Keyboard => {
@@ -386,7 +375,6 @@ impl Default for HelpWindowBuilder {
 mod tests {
     use super::*;
     use crate::core::state::Options;
-    use crate::views::View;
     use std::io::Write;
     use tempfile::NamedTempFile;
 
@@ -462,5 +450,64 @@ mod tests {
             options.contains(Options::TILEABLE),
             "HelpWindow should have Options::TILEABLE"
         );
+    }
+
+    fn mouse(what: EventType, x: i16, y: i16) -> Event {
+        let mut e = Event::nothing();
+        e.what = what;
+        e.mouse.buttons = MB_LEFT_BUTTON;
+        e.mouse.pos = Point::new(x, y);
+        e
+    }
+
+    /// The viewer lies in the interior of the window, whose coordinates do not
+    /// depend on where the window stands. It has the place a new window of the
+    /// same size gives it.
+    fn assert_viewer_fits(window: &HelpWindow, how: &str) {
+        let (_file, help) = create_test_help_file();
+        let fresh = HelpWindow::new(window.bounds(), "Help", help);
+        let place = fresh.viewer.borrow().bounds();
+        assert_eq!(window.viewer.borrow().bounds(), place, "{how}");
+    }
+
+    #[test]
+    fn the_viewer_follows_every_change_of_the_window() {
+        let (_file, help) = create_test_help_file();
+        let mut window = HelpWindow::new(Rect::new(10, 5, 50, 20), "Help", help);
+
+        window.set_bounds(Rect::new(10, 5, 50, 20));
+        assert_viewer_fits(&window, "the same bounds again");
+        window.set_bounds(Rect::new(4, 3, 54, 21));
+        assert_viewer_fits(&window, "moved and resized");
+
+        window.handle_event(&mut mouse(EventType::MouseDown, 49, 17));
+        window.handle_event(&mut mouse(EventType::MouseMove, 39, 11));
+        window.handle_event(&mut mouse(EventType::MouseUp, 39, 11));
+        assert_eq!(window.bounds(), Rect::new(4, 3, 44, 15));
+        assert_viewer_fits(&window, "resized with the mouse");
+
+        window.zoom(Rect::new(0, 0, 80, 23));
+        assert_viewer_fits(&window, "zoomed");
+        window.zoom(Rect::new(0, 0, 80, 23));
+        assert_viewer_fits(&window, "restored");
+    }
+
+    #[test]
+    fn the_text_stays_in_place_when_the_bounds_are_set() {
+        let (_file, help) = create_test_help_file();
+        let bounds = Rect::new(10, 5, 50, 20);
+        let mut window = HelpWindow::new(bounds, "Help", help);
+        window.show_topic("test");
+        let mut terminal = crate::test_util::test_terminal(80, 25);
+        let mut shown = |window: &mut HelpWindow| {
+            terminal.draw_view(window);
+            (0..25)
+                .flat_map(|y| (0..80).map(move |x| (x, y)))
+                .map(|(x, y)| terminal.read_cell(x, y).map(|c| c.ch))
+                .collect::<Vec<_>>()
+        };
+        let before = shown(&mut window);
+        window.set_bounds(bounds);
+        assert!(before == shown(&mut window), "the text moved");
     }
 }

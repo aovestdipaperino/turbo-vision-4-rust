@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- The text of a `HelpWindow` keeps its place in the window and follows its
+  size. `set_bounds` and the keyboard move and resize shifted it by the
+  position of the window on the screen, and a mouse resize or a zoom left it at
+  its old size. Matches Borland: `THelpViewer` has `gfGrowHiX | gfGrowHiY`.
+
 ## [4.3.0] - 2026-12-05
 
 ### Added
