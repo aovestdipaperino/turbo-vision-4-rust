@@ -252,8 +252,7 @@ impl ListViewer for FileList {
     fn get_text(&self, item: usize, _max_len: usize) -> String {
         self.files
             .get(item)
-            .map(FileEntry::display_name)
-            .unwrap_or_default()
+            .map_or_else(String::new, FileEntry::display_name)
     }
 }
 

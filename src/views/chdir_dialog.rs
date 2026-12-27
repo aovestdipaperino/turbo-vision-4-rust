@@ -467,8 +467,7 @@ impl ChDirDialog {
                 let dir_path = self
                     .dialog
                     .get(self.dir_input)
-                    .map(|input| input.text().to_string())
-                    .unwrap_or_default();
+                    .map_or_else(String::new, |input| input.text().to_string());
                 let path = PathBuf::from(&dir_path);
 
                 // Try to change directory (validates that it exists and is accessible)

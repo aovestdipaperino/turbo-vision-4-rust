@@ -564,8 +564,7 @@ fn run_modal_birth_date_dialog(
         let text_of = |h| {
             dialog
                 .get(h)
-                .map(|f: &InputLine| f.text().to_string())
-                .unwrap_or_default()
+                .map_or_else(String::new, |f: &InputLine| f.text().to_string())
         };
         let day_str = text_of(day_field);
         let month_str = text_of(month_field);

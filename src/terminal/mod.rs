@@ -600,8 +600,8 @@ impl Terminal {
                 output.extend_from_slice(attr_to_sgr(current_attr).as_bytes());
 
                 // Write the changed characters
-                for i in start_x..x {
-                    let ch = self.buffer[y][i].ch;
+                for cell in &self.buffer[y][start_x..x] {
+                    let ch = cell.ch;
                     // Skip zero-width padding cells (placed after wide characters)
                     if ch == '\0' {
                         continue;

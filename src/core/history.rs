@@ -182,8 +182,7 @@ impl HistoryManager {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         manager
             .get(&history_id)
-            .map(|list| list.items().to_vec())
-            .unwrap_or_default()
+            .map_or_else(Vec::new, |list| list.items().to_vec())
     }
 
     /// Check if a history list exists and has items

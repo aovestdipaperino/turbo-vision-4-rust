@@ -32,9 +32,8 @@ impl DrawBuffer {
 
     /// Fill a range with a single character and attribute
     pub fn move_char(&mut self, pos: usize, ch: char, attr: Attr, count: usize) {
-        let end = (pos + count).min(self.data.len());
-        for i in pos..end {
-            self.data[i] = Cell::new(ch, attr);
+        for cell in self.data.iter_mut().skip(pos).take(count) {
+            *cell = Cell::new(ch, attr);
         }
     }
 

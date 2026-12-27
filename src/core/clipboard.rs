@@ -96,8 +96,7 @@ pub fn get_clipboard() -> String {
     // Fall back to in-memory clipboard
     CLIPBOARD
         .lock()
-        .map(|clipboard| clipboard.clone())
-        .unwrap_or_default()
+        .map_or_else(|_| String::new(), |clipboard| clipboard.clone())
 }
 
 /// Check if the clipboard has content

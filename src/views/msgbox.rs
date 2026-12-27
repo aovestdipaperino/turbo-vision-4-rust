@@ -510,8 +510,7 @@ pub fn search_box(app: &mut Application, title: &str) -> Option<String> {
     if dialog.execute(app) == CM_OK {
         let text = dialog
             .get(input)
-            .map(|f| f.text().to_string())
-            .unwrap_or_default();
+            .map_or_else(String::new, |f| f.text().to_string());
         (!text.is_empty()).then_some(text)
     } else {
         None
@@ -557,8 +556,7 @@ pub fn search_replace_box(app: &mut Application, title: &str) -> Option<(String,
         let text_of = |h| {
             dialog
                 .get(h)
-                .map(|f: &InputLine| f.text().to_string())
-                .unwrap_or_default()
+                .map_or_else(String::new, |f: &InputLine| f.text().to_string())
         };
         let find_text = text_of(find_input);
         (!find_text.is_empty()).then(|| {

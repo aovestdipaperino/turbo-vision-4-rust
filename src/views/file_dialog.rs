@@ -272,8 +272,7 @@ impl FileDialog {
     fn file_name_text(&self) -> String {
         self.file_name
             .and_then(|h| self.dialog.get(h))
-            .map(|input| input.text().to_string())
-            .unwrap_or_default()
+            .map_or_else(String::new, |input| input.text().to_string())
     }
 
     /// Replace the text in the file-name input (Borland: `fileName->setData`).

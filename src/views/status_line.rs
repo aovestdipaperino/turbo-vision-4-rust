@@ -72,8 +72,7 @@ impl StatusLine {
     pub fn with_defs(bounds: Rect, defs: Vec<crate::core::status_data::StatusDef>) -> Self {
         let items = defs
             .first()
-            .map(|d| Self::convert_items(&d.items))
-            .unwrap_or_default();
+            .map_or_else(Vec::new, |d| Self::convert_items(&d.items));
         let mut line = Self::new(bounds, items);
         line.defs = defs;
         line
