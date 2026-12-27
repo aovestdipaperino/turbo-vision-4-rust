@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- A window title too long for the frame is cut to the room between the close
+  and the zoom icon. It was written over the zoom icon and the corner, and its
+  window number was missing. Matches Borland: `TFrame::draw`.
+
 ## [4.3.0] - 2026-12-05
 
 ### Added
