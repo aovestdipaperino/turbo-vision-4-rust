@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `core::state::set_shadow_in_limits(false)` lets windows reach the right and
+  bottom edge of the desktop, their shadow going past it, as in Borland's
+  `TView::moveGrow`. By default a window is still moved so that its shadow fits.
+
 ## [4.3.0] - 2026-12-05
 
 ### Added

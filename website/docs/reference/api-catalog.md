@@ -352,6 +352,7 @@ Status line data structures - declarative status bar building with command-based
 - `Options` (`SELECTABLE`, `TOP_SELECT`, `FIRST_CLICK`, `FRAMED`, `PRE_PROCESS`, `POST_PROCESS`, `BUFFERED`, `TILEABLE`, `CENTER_X`, `CENTER_Y`, `CENTERED`, `VALIDATE`)
 - `Grow` (`LO_X`, `LO_Y`, `HI_X`, `HI_Y`, `ALL`)
 - Each has `empty()`, `bits()`, `from_bits()`, `contains()`, `intersects()`, `is_empty()`, `insert()`, `remove()`, `set()` and the bit operators. `MsgBox` (`views::msgbox`) and `ValidatorOptions` (`views::validator`) are built the same way. The 2.x `SF_*`, `OF_*`, `GF_GROW_*`, `MF_*`, `VO_*` constants are deprecated aliases.
+- `shadow_size() -> (i16, i16)`; `set_shadow_in_limits(bool)` / `shadow_in_limits() -> bool` - Whether a window keeps its shadow inside the desktop (default) or only itself
 
 ### Command System (`src/core/command.rs`)
 

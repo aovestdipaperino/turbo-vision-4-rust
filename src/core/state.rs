@@ -210,6 +210,27 @@ pub fn shadow_size() -> (i16, i16) {
     *SHADOW_SIZE_CELL.get_or_init(crate::terminal::Terminal::query_cell_aspect_ratio)
 }
 
+thread_local! {
+    static SHADOW_IN_LIMITS: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
+}
+
+/// Whether a window keeps its shadow inside the desktop too when it is added,
+/// dragged or opened as a dialog. This is the default; a window that touches
+/// the right or bottom edge is then moved away from it.
+///
+/// With `false` only the window itself is kept inside, and the shadow may go
+/// past the edge. Matches Borland: `TView::moveGrow`, which limits the view's
+/// size without its shadow. The setting is per thread; set it before the
+/// windows are added.
+pub fn set_shadow_in_limits(on: bool) {
+    SHADOW_IN_LIMITS.set(on);
+}
+
+/// The setting of [`set_shadow_in_limits`].
+pub fn shadow_in_limits() -> bool {
+    SHADOW_IN_LIMITS.get()
+}
+
 /// Legacy constant for backwards compatibility - prefer `shadow_size()` function
 /// This is kept for code that needs a const value at compile time
 pub const SHADOW_SIZE: (i16, i16) = (2, 1);
