@@ -12,6 +12,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   most terminals) panicked with a capacity overflow, because the width of the
   bottom part became negative. Such a view now has only the right part.
 
+### Added
+- `views::view::set_shadow_attr` gives all shadows one attribute, as Borland's
+  `shadowAttr` does, for themes in which the darkened cells do not show. The
+  default is unchanged.
+
 ## [4.3.0] - 2026-12-05
 
 ### Added
