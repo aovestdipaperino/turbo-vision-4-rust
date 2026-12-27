@@ -67,8 +67,8 @@ know most of this library.
 
 -   :material-translate: **Translations**
 
-    Every string the library shows is a Project Fluent message, shipped in English, Spanish and
-    Catalan. Your application adds its own messages and languages, switches language while it
+    Every string the library shows is a Project Fluent message, shipped in English, Spanish,
+    Catalan and German. Your application adds its own messages and languages, switches language while it
     runs, and tests its translation files. Dialogs size themselves to the translated text.
     See [Chapter 19](guide/chapter-19.md). Contributed by [Antoni Aloy](https://github.com/aaloy).
 

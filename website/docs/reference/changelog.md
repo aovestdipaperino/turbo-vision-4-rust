@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **German** (`de`) is a built-in language: the buttons, message boxes, dialogs
+  and help windows follow `set_locale("de")` and `LANG=de_DE.UTF-8`. The gallery's
+  Languages demo has a button for it.
+
 ## [4.3.0] - 2026-12-05
 
 ### Added

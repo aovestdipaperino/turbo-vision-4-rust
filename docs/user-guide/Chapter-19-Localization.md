@@ -32,7 +32,8 @@ The text on a Turbo Vision screen has two owners:
   box titles, the Find and Replace boxes, the file and change-directory
   dialogs, the colour dialog, the editors' "Untitled" and "Save changes?",
   and the help and history windows. The crate ships these in English,
-  Spanish (`es`) and Catalan (`ca`), in `locales/<locale>/turbo-vision.ftl`.
+  Spanish (`es`), Catalan (`ca`) and German (`de`), in
+  `locales/<locale>/turbo-vision.ftl`.
   You get them for free.
 - **Your application's text.** This is your menus, status line, dialogs and
   messages. You write these as Fluent messages and add them to the same
@@ -255,7 +256,7 @@ a **fallback chain**:
 ```text
 requested ca-ES-valencia  →  ca-ES-valencia (if any) → ca-ES (if any) → ca → en → the id
 requested es-MX           →  es → en → the id
-requested de              →  en → the id
+requested la              →  en → the id
 ```
 
 So one Spanish file serves Spain and Mexico. A `es-MX` file that changes
@@ -591,10 +592,10 @@ English.
 
 ### In your application
 
-Say the program needs German (`de`):
+Say the program needs Latin (`la`):
 
 1. **Copy the crate's English file into your program**, next to your own
-   messages: `locales/de/turbo-vision.ftl`. It is in the crate's source
+   messages: `locales/la/turbo-vision.ftl`. It is in the crate's source
    (`locales/en/turbo-vision.ftl`), and in the copy Cargo keeps under
    `~/.cargo/registry/src/`. Copy it from the version of the crate you use.
 2. **Translate it**, following steps 2 to 4 of the next section: keep every
@@ -604,32 +605,32 @@ Say the program needs German (`de`):
    ```rust,no_run
    use turbo_vision::app::Application;
 
-   // In the program: include_str!("../locales/de/turbo-vision.ftl").
-   const TURBO_VISION_DE: &str = "button-ok = ~O~K\nbutton-cancel = ~A~bbrechen";
-   // And your own German messages.
-   const APP_DE: &str = "menu-file = ~D~atei";
+   // In the program: include_str!("../locales/la/turbo-vision.ftl").
+   const TURBO_VISION_LA: &str = "button-ok = ~O~K\nbutton-cancel = ~A~brogare";
+   // And your own Latin messages.
+   const APP_LA: &str = "menu-file = ~F~asciculus";
 
    fn main() -> turbo_vision::core::error::Result<()> {
        let mut app = Application::new()?;
-       app.add_translations("de", TURBO_VISION_DE).expect("valid Fluent");
-       app.add_translations("de", APP_DE).expect("valid Fluent");
-       app.set_locale_from_env(); // LANG=de_DE.UTF-8 gives German
+       app.add_translations("la", TURBO_VISION_LA).expect("valid Fluent");
+       app.add_translations("la", APP_LA).expect("valid Fluent");
+       app.set_locale_from_env(); // LANG=la.UTF-8 gives Latin
        // ... build the menus, the status line and the windows
        Ok(())
    }
    ```
 
-4. **Add it to your language menu**, named in itself: *Deutsch*.
+4. **Add it to your language menu**, named in itself: *Latina*.
 
 A later version of the crate may add messages. Those show in English in
-your German until you translate them. A test catches them at the upgrade:
+your Latin until you translate them. A test catches them at the upgrade:
 `i18n::built_in_source("en")` is the English file of the crate version you
 build with, so
 
 ```rust,ignore
 let report = check_translation(
     turbo_vision::i18n::built_in_source("en").unwrap(),
-    include_str!("../locales/de/turbo-vision.ftl"),
+    include_str!("../locales/la/turbo-vision.ftl"),
 );
 assert!(report.is_ok(), "{report}");
 ```

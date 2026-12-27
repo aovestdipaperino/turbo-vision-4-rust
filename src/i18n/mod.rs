@@ -11,8 +11,8 @@
 //!
 //! [`tr`] (or the [`tr!`](crate::tr) macro, for arguments) looks the id up in
 //! the current locale, then in the locales it falls back to, and last in
-//! English. Turbo Vision ships its own messages in English, Spanish (`es`)
-//! and Catalan (`ca`); [`add_translations`] adds your application's, for any
+//! English. Turbo Vision ships its own messages in English, Spanish (`es`),
+//! Catalan (`ca`) and German (`de`); [`add_translations`] adds your application's, for any
 //! language, and may also replace a built-in one.
 //!
 //! The locale starts as English. An application chooses it once, before it
@@ -32,7 +32,7 @@
 //! assert_eq!(tr!("app-greeting", name = "Maria"), "Hola, Maria!");
 //! assert_eq!(i18n::tr("button-cancel"), "~C~ancel·la"); // built in
 //!
-//! i18n::set_locale("de"); // no German: everything falls back to English
+//! i18n::set_locale("la"); // no Latin: everything falls back to English
 //! assert_eq!(tr!("app-greeting", name = "Maria"), "Hello, Maria!");
 //! ```
 //!
@@ -79,10 +79,11 @@ const BUILT_IN: &[(&str, &str)] = &[
     ("en", include_str!("../../locales/en/turbo-vision.ftl")),
     ("es", include_str!("../../locales/es/turbo-vision.ftl")),
     ("ca", include_str!("../../locales/ca/turbo-vision.ftl")),
+    ("de", include_str!("../../locales/de/turbo-vision.ftl")),
 ];
 
 /// The Fluent source of Turbo Vision's own messages in `locale` (`"en"`,
-/// `"es"`, `"ca"`), or `None` for a language the crate does not ship.
+/// `"es"`, `"ca"`, `"de"`), or `None` for a language the crate does not ship.
 ///
 /// An application that ships its own translation of these messages checks
 /// it against the English of the crate version it is built with, so a
@@ -549,6 +550,8 @@ mod tests {
         assert_eq!(tr("button-cancel"), "~C~ancelar");
         assert_eq!(set_locale("ca"), "ca");
         assert_eq!(tr("button-cancel"), "~C~ancel·la");
+        assert_eq!(set_locale("de_AT.UTF-8"), "de");
+        assert_eq!(tr("button-cancel"), "~A~bbruch");
         assert_eq!(set_locale("ja"), "en");
         assert_eq!(tr("button-cancel"), "~C~ancel");
     }
