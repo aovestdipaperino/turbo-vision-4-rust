@@ -166,6 +166,10 @@ pub struct Terminal {
     /// bytes through [`write_raw`](Terminal::write_raw), which puts the
     /// cursor back.
     shown_cursor: Option<(u16, u16)>,
+    /// Set with [`set_redraw_after_pause`](Self::set_redraw_after_pause).
+    redraw_pause: Option<Duration>,
+    /// When the last key or mouse press came, while `redraw_pause` is set.
+    last_input: Option<Instant>,
 }
 
 impl Terminal {
@@ -263,6 +267,8 @@ impl Terminal {
             capture_hook: None,
             cursor: None,
             shown_cursor: None,
+            redraw_pause: None,
+            last_input: None,
         })
     }
 
@@ -445,6 +451,41 @@ impl Terminal {
     pub fn force_full_redraw(&mut self) {
         for row in &mut self.prev_buffer {
             row.fill(FORCE_REDRAW_CELL);
+        }
+    }
+
+    /// Send the whole screen again at the first key or mouse press after a
+    /// pause of this length; `None`, the default, never does.
+    ///
+    /// A terminal can clear its window by itself (Cmd+K in macOS terminals)
+    /// without telling the program. As only changed cells are sent, the
+    /// screen then stays broken. With a pause of about a second it is whole
+    /// again at the next key, at the cost of one full frame. Mouse moves do
+    /// not count, since a full frame would undo a selection made with the
+    /// terminal.
+    ///
+    /// Input is seen by [`poll_event`](Self::poll_event). An embedder that
+    /// hands events to
+    /// [`Application::step`](crate::app::Application::step) calls
+    /// [`force_full_redraw`](Self::force_full_redraw) itself.
+    pub fn set_redraw_after_pause(&mut self, pause: Option<Duration>) {
+        self.redraw_pause = pause;
+        self.last_input = None;
+    }
+
+    /// Have the next flush send all cells when `event`, at `now`, is the first
+    /// input after the pause.
+    fn note_input(&mut self, event: &Event, now: Instant) {
+        use crate::core::event::EventType;
+
+        let Some(pause) = self.redraw_pause else {
+            return;
+        };
+        if matches!(event.what, EventType::Keyboard | EventType::MouseDown) {
+            let last = self.last_input.replace(now);
+            if last.is_none_or(|last| now.saturating_duration_since(last) >= pause) {
+                self.force_full_redraw();
+            }
         }
     }
 
@@ -751,6 +792,14 @@ impl Terminal {
 
     /// Poll for an event with timeout.
     pub fn poll_event(&mut self, timeout: Duration) -> io::Result<Option<Event>> {
+        let event = self.next_event(timeout)?;
+        if let Some(event) = &event {
+            self.note_input(event, Instant::now());
+        }
+        Ok(event)
+    }
+
+    fn next_event(&mut self, timeout: Duration) -> io::Result<Option<Event>> {
         // Check for pending event first
         if let Some(event) = self.pending_event.take() {
             return Ok(Some(event));
@@ -1342,5 +1391,60 @@ mod tests {
         let mut parser = InputParser::new();
         let events = parser.parse(b"a");
         assert_eq!(events.len(), 1);
+    }
+
+    fn key() -> Event {
+        Event::keyboard(crate::core::event::KB_DOWN)
+    }
+
+    #[test]
+    fn the_first_input_after_a_pause_sends_the_whole_screen() {
+        use crate::core::event::{EventType, MB_LEFT_BUTTON};
+
+        let written = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let mut terminal = Terminal::with_backend(Box::new(RecordingBackend {
+            written: std::sync::Arc::clone(&written),
+        }))
+        .expect("the recording backend never fails to initialise");
+        let start = Instant::now();
+        let resent = |terminal: &mut Terminal, event: &Event, millis: u64| {
+            terminal.flush().expect("flush");
+            written.lock().expect("lock").clear();
+            terminal.note_input(event, start + Duration::from_millis(millis));
+            terminal.flush().expect("flush");
+            !written.lock().expect("lock").is_empty()
+        };
+        let mouse = |what| Event::mouse(what, Point::new(0, 0), MB_LEFT_BUTTON, false);
+
+        assert!(!resent(&mut terminal, &key(), 0), "off by default");
+        terminal.set_redraw_after_pause(Some(Duration::from_secs(1)));
+        assert!(resent(&mut terminal, &key(), 100), "the first input");
+        assert!(!resent(&mut terminal, &key(), 900));
+        assert!(
+            !resent(&mut terminal, &key(), 1800),
+            "counted from the last"
+        );
+        assert!(resent(&mut terminal, &key(), 2800));
+        assert!(!resent(&mut terminal, &mouse(EventType::MouseMove), 9000));
+        assert!(resent(&mut terminal, &mouse(EventType::MouseDown), 9001));
+        terminal.set_redraw_after_pause(None);
+        assert!(!resent(&mut terminal, &key(), 20_000));
+    }
+
+    #[test]
+    fn a_polled_event_counts_as_input() {
+        let written = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let mut terminal = Terminal::with_backend(Box::new(RecordingBackend {
+            written: std::sync::Arc::clone(&written),
+        }))
+        .expect("the recording backend never fails to initialise");
+        terminal.set_redraw_after_pause(Some(Duration::from_secs(1)));
+        terminal.flush().expect("flush");
+        written.lock().expect("lock").clear();
+        terminal.event_injector().send(key()).expect("queued");
+        let event = terminal.poll_event(Duration::ZERO).expect("poll");
+        assert!(event.is_some());
+        terminal.flush().expect("flush");
+        assert!(!written.lock().expect("lock").is_empty());
     }
 }
