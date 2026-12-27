@@ -325,55 +325,8 @@ pub trait View {
     /// Shadow is semi-transparent - darkens the underlying content by 50%
     /// This matches the Borland Turbo Vision behavior more closely
     fn draw_shadow(&self, terminal: &mut Terminal) {
-        use crate::core::palette::Attr;
-
-        const SHADOW_FACTOR: f32 = 0.5; // Darken to 50% of original brightness
-
         // Local coordinates: the shadow hangs off the right and bottom of the extent
-        let bounds = self.extent();
-        let ss = shadow_size();
-        let mut buf = DrawBuffer::new(ss.0 as usize);
-
-        // Draw right edge shadow (ss.0 columns wide, offset by ss.1 vertically)
-        // Read existing cells and darken them for semi-transparency
-        for y in (bounds.a.y + ss.1)..(bounds.b.y + ss.1) {
-            for i in 0..ss.0 {
-                let x = bounds.b.x + i;
-
-                // Read the existing cell at this position
-                if let Some(existing_cell) = terminal.read_cell(x, y) {
-                    // Darken the existing cell's attribute
-                    let darkened_attr = existing_cell.attr.darken(SHADOW_FACTOR);
-                    buf.put_char(i as usize, existing_cell.ch, darkened_attr);
-                } else {
-                    // Out of bounds - use default shadow
-                    let default_attr = Attr::from_u8(SHADOW_ATTR);
-                    buf.put_char(i as usize, ' ', default_attr);
-                }
-            }
-            write_line_to_terminal(terminal, bounds.b.x, y, &buf);
-        }
-
-        // Draw bottom edge shadow (offset by ss.0 horizontally, excludes right shadow area to prevent double-darkening)
-        let bottom_width = (bounds.b.x - bounds.a.x - ss.0) as usize;
-        let mut bottom_buf = DrawBuffer::new(bottom_width);
-
-        let shadow_y = bounds.b.y;
-        for i in 0..bottom_width {
-            let x = bounds.a.x + ss.0 + i as i16;
-
-            // Read the existing cell at this position
-            if let Some(existing_cell) = terminal.read_cell(x, shadow_y) {
-                // Darken the existing cell's attribute
-                let darkened_attr = existing_cell.attr.darken(SHADOW_FACTOR);
-                bottom_buf.put_char(i, existing_cell.ch, darkened_attr);
-            } else {
-                // Out of bounds - use default shadow
-                let default_attr = Attr::from_u8(SHADOW_ATTR);
-                bottom_buf.put_char(i, ' ', default_attr);
-            }
-        }
-        write_line_to_terminal(terminal, bounds.a.x + ss.0, bounds.b.y, &bottom_buf);
+        draw_shadow_bounds(terminal, self.extent());
     }
 
     /// Get the linked control `ViewId` for labels
@@ -562,7 +515,8 @@ pub fn draw_shadow_bounds(terminal: &mut Terminal, bounds: Rect) {
     }
 
     // Draw bottom edge shadow (offset by ss.0 horizontally, excludes right shadow area to prevent double-darkening)
-    let bottom_width = (bounds.b.x - bounds.a.x - ss.0) as usize;
+    // A view narrower than its shadow has no bottom part.
+    let bottom_width = (bounds.b.x - bounds.a.x - ss.0).max(0) as usize;
     let mut bottom_buf = DrawBuffer::new(bottom_width);
 
     let shadow_y = bounds.b.y;
@@ -699,6 +653,47 @@ forward_view_through_box!(Box<T>);
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::draw::Cell;
+    use crate::core::palette::{Attr, TvColor};
+
+    /// Fills the terminal, draws the shadow of `bounds` and tells which cells changed.
+    fn shaded_cells(bounds: Rect) -> Vec<(i16, i16)> {
+        let mut terminal = crate::test_util::test_terminal(20, 8);
+        let ground = Cell::new('.', Attr::new(TvColor::LightGray, TvColor::Blue));
+        for y in 0..8 {
+            for x in 0..20 {
+                terminal.write_cell(x, y, ground);
+            }
+        }
+        draw_shadow_bounds(&mut terminal, bounds);
+        (0..8)
+            .flat_map(|y| (0..20).map(move |x| (x, y)))
+            .filter(|&(x, y)| terminal.read_cell(x, y) != Some(ground))
+            .collect()
+    }
+
+    /// The bottom part of the shadow has a negative width when the view is
+    /// narrower than its shadow; it was used as a buffer size.
+    #[test]
+    fn a_view_narrower_than_its_shadow_has_only_the_right_part() {
+        let (wide, high) = shadow_size();
+        for width in 0..=wide {
+            let bounds = Rect::new(4, 2, 4 + width, 5);
+            let expected: Vec<_> = (2 + high..5 + high)
+                .flat_map(|y| (4 + width..4 + width + wide).map(move |x| (x, y)))
+                .collect();
+            assert_eq!(shaded_cells(bounds), expected, "width {width}");
+        }
+    }
+
+    #[test]
+    fn a_shadow_lies_to_the_right_and_below() {
+        let (wide, high) = shadow_size();
+        let cells = shaded_cells(Rect::new(4, 2, 10, 5));
+        assert!(cells.contains(&(10, 2 + high)) && cells.contains(&(9 + wide, 5)));
+        assert!(cells.contains(&(4 + wide, 5)) && cells.contains(&(9, 5)));
+        assert!(!cells.contains(&(3 + wide, 5)) && !cells.contains(&(10, 1 + high)));
+    }
 
     #[test]
     fn every_view_in_a_group_can_be_downcast_without_panicking() {
