@@ -308,8 +308,10 @@ impl FileDialog {
 
         // The buttons on the right: 11 wide, or wider for a long
         // translation, their right edge 3 columns in from the frame.
-        let button_text = format!("  {}  ", self.button_label);
-        let cancel_text = format!(" {} ", tr("button-cancel"));
+        // The button centers its title, so the title needs no blanks here;
+        // `width_for_title` does not count them.
+        let button_text = self.button_label.trim().to_string();
+        let cancel_text = tr("button-cancel");
         let button_width = width_for_title(&button_text, 11).max(width_for_title(&cancel_text, 11));
         let button_x = dialog_width - 3 - button_width;
 
@@ -1475,5 +1477,35 @@ mod modal_flow_tests {
         assert_eq!(fd.selected, Some(tmp.join("sub").join("b.txt")));
         // Navigation refreshed in place: the modal state survives.
         assert!(fd.dialog.state().contains(State::MODAL));
+    }
+
+    /// The button for a label of any length shows it whole, with its shadow.
+    #[test]
+    fn the_button_has_room_for_its_label_and_shadow() {
+        let dir = tempfile::tempdir().unwrap();
+        for label in [
+            "~O~pen",
+            "~E~xport",
+            "~R~eplace",
+            "Repla~c~ement",
+            "~T~ake this one",
+        ] {
+            let mut terminal = crate::test_util::test_terminal(76, 22);
+            let mut fd = FileDialog::new(
+                Rect::new(0, 0, 76, 20),
+                "Title",
+                "*",
+                Some(dir.path().into()),
+            )
+            .with_button_label(label)
+            .build();
+            terminal.draw_view(&mut fd);
+            let row: String = (0..76)
+                .map(|x| terminal.read_cell(x, 7).unwrap().ch)
+                .collect();
+            let text = label.replace('~', "");
+            let after = row.split(&text).nth(1).map(str::trim_start);
+            assert!(after.is_some_and(|a| a.starts_with('▀')), "{label}: {row}");
+        }
     }
 }

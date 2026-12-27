@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- The Open and Cancel buttons of a `FileDialog` have room for a long label: from
+  eight letters on, the label covered the shadow at the right edge.
+
 ## [4.3.0] - 2026-12-05
 
 ### Added
