@@ -496,8 +496,11 @@ impl View for InputLine {
                             }
 
                             self.make_cursor_visible();
-                            event.clear();
                         }
+                        // Also when the line is full: the character is meant
+                        // for it, not for a button or box with that letter.
+                        // Matches Borland: TInputLine::handleEvent.
+                        event.clear();
                     }
                 }
             }

@@ -106,6 +106,9 @@ impl<T: View + 'static> View for Shared<T> {
     fn label_link(&self) -> Option<ViewId> {
         self.inner.borrow().label_link()
     }
+    fn focus_on_hotkey(&self) -> bool {
+        self.inner.borrow().focus_on_hotkey()
+    }
     fn init_after_add(&mut self) {
         self.inner.borrow_mut().init_after_add();
     }

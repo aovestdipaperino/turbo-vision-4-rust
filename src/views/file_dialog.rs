@@ -1316,7 +1316,10 @@ mod tests {
         assert!(!fd.dialog.get(handle).unwrap().is_checked());
         let children = fd.dialog.child_count();
 
-        fd.dialog.get_mut(handle).unwrap().set_checked(true);
+        // With the letter of its label, from the name line.
+        fd.dialog
+            .handle_event(&mut Event::keyboard(crate::core::event::KB_ALT_H));
+        assert!(fd.dialog.get(handle).unwrap().is_checked());
         fd.apply_hidden_toggle();
         assert_eq!(listed(&fd), vec!["[.git]", "[src]", ".env", "main.rs"]);
         let items = fd

@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `View::focus_on_hotkey` (default `false`): a group gives the focus to such a
+  view when it answers a key that the focused view had no use for. `CheckBox`,
+  `RadioButton`, `CheckBoxes` and `RadioButtons` return `true`.
+- `Cluster::hotkey` and `Cluster::is_hotkey`, for the `~` letter of a label.
+
+### Fixed
+- The `~` letter of a `CheckBox` or `RadioButton` label was drawn as a hot key
+  but did nothing. Alt plus the letter now focuses the control and toggles or
+  selects it from anywhere in the group; so does the letter alone unless the
+  focused view takes it. "Show hidden" in the file dialog answers Alt+H.
+  Matches Borland: `TCluster::handleEvent`.
+- The same for the letters of `CheckBoxes` and `RadioButtons`. Alt plus a
+  letter was compared with the low byte of the key code, which is empty for the
+  Alt keys a terminal reports, and a group without the focus never saw the key.
+- An `InputLine` that is full keeps a typed character to itself instead of
+  passing it on to the button with that letter. Matches Borland:
+  `TInputLine::handleEvent`.
+
 ## [4.3.0] - 2026-12-05
 
 ### Added

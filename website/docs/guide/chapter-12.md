@@ -133,7 +133,7 @@ checkbox.toggle();
 
 The `CheckBox` implementation (see `src/views/checkbox.rs`) uses the `Cluster` trait to provide standard button group behavior, including:
 - Space key to toggle
-- Hotkey support in labels (e.g., "~E~nable feature" shows "E" as hotkey)
+- Hotkey support in labels: with "~E~nable feature", Alt+E focuses and toggles the box from anywhere in the dialog. E alone does it, too, unless the focused view takes the letter itself, as an input line does
 - Focus-based color changes
 
 ### Using Radio Buttons
@@ -194,7 +194,7 @@ if radio1.group_id() == radio2.group_id() {
 
 **Note:** The current implementation requires the parent container to manage mutual exclusivity by deselecting other radio buttons in the same group when one is selected. This is typically handled at the dialog or group level.
 
-The `RadioButton` implementation (see `src/views/radiobutton.rs`) implements the `Cluster` trait with selection behavior instead of toggle behavior.
+The `RadioButton` implementation (see `src/views/radiobutton.rs`) implements the `Cluster` trait with selection behavior instead of toggle behavior. The hotkey of its label focuses and selects it.
 
 ## Picking from Lists
 

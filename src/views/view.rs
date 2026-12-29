@@ -384,6 +384,16 @@ pub trait View {
         None // Default: not a label or no link
     }
 
+    /// Whether the view takes the focus when it answers a key that the
+    /// focused view had no use for, as a check box does with the `~` letter
+    /// of its label. A button does not: its letter only presses it.
+    ///
+    /// Matches Borland: `TCluster::handleEvent`, which calls `focus()` before
+    /// `press()`. Default: false.
+    fn focus_on_hotkey(&self) -> bool {
+        false
+    }
+
     /// Whether this view only watches the pointer, as a tooltip does.
     ///
     /// A group shows such a view every mouse event over it, then routes the
@@ -662,6 +672,9 @@ macro_rules! forward_view_through_box {
             }
             fn label_link(&self) -> Option<ViewId> {
                 (**self).label_link()
+            }
+            fn focus_on_hotkey(&self) -> bool {
+                (**self).focus_on_hotkey()
             }
             fn watches_pointer(&self) -> bool {
                 (**self).watches_pointer()

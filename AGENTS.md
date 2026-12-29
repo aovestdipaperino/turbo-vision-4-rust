@@ -64,8 +64,8 @@ them back. This is how you express "Save is not possible now".
 
 **Events flow down the tree.** Keys go to the focused view, in three phases:
 first views marked `PRE_PROCESS`, then the focused view, then views marked
-`POST_PROCESS` (buttons and labels answering their `~` hot keys). Mouse events
-go to the topmost view under the pointer. A *command* event goes to the focused
+`POST_PROCESS` (buttons, labels, check boxes and radio buttons answering their
+`~` hot keys). Mouse events go to the topmost view under the pointer. A *command* event goes to the focused
 chain and then to your application. A *broadcast* goes to every view of a
 group: controls use broadcasts to tell their siblings that something changed.
 
@@ -252,8 +252,8 @@ for, how to create it, and how to use its value. Most views also have a
 | Component | Module | Use it for | Create / use |
 |-----------|--------|------------|--------------|
 | `Button` | `views::button` | Sends a command when pressed (mouse, Enter, Space, Alt+letter). | `Button::new(rect, "~O~K", CM_OK, true)` |
-| `CheckBox` | `views::checkbox` | One on/off option. | `CheckBox::new(rect, "~V~IP")`; `is_checked()`, `set_checked(..)` |
-| `CheckBoxes`, `RadioButtons` | `views::cluster_group` | Several options in one control; one of several. | `CheckBoxes::new(rect, labels)`, `is_checked(i)`; `RadioButtons::new(rect, labels)`, `selected()` |
+| `CheckBox` | `views::checkbox` | One on/off option (mouse, Space, Alt+letter). | `CheckBox::new(rect, "~V~IP")`; `is_checked()`, `set_checked(..)` |
+| `CheckBoxes`, `RadioButtons` | `views::cluster_group` | Several options in one control; one of several (mouse, arrows, Space, Alt+letter). | `CheckBoxes::new(rect, labels)`, `is_checked(i)`; `RadioButtons::new(rect, labels)`, `selected()` |
 | `RadioButton` | `views::radiobutton` | A single radio button in a group (prefer `RadioButtons`). | `RadioButton::new(rect, "~A~", group_id)` |
 | `Cluster`, `ClusterState` | `views::cluster` | The shared base of check and radio controls. | used by the controls above |
 | `ComboBox` | `views::combo_box` | One choice from a drop-down list. | `ComboBox::with_items(rect, unique_id, items)`; `selected()`, `set_selected(..)` |

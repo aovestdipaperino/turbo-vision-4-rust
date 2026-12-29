@@ -598,7 +598,7 @@ into events.
 - `can_focus() -> bool` (false), `set_focus(bool)`, `update_cursor(&Terminal)`, `zoom(Rect)`, `valid(CommandId) -> bool` (true)
 - `idle(&mut self)` - Called on every idle tick for overlay widgets (no-op by default)
 - `as_group() -> Option<&dyn GroupLike>` / `as_group_mut()` - The container interface, if the view is one (Borland: `dynamic_cast<TGroup*>`)
-- `window_number()`, `label_link()`, `watches_pointer() -> bool` (false; a view that only watches the pointer, like `Tooltip`, sees mouse events without taking them from the views under it), `init_after_add()`, `constrain_to_parent_bounds()`, `set_owner_extent(Rect)`, `extent() -> Rect` (the view's own `(0,0,w,h)`; bounds are owner-relative), `get_redraw_union()`, `clear_move_tracking()`, `dump_to_file(..)`
+- `window_number()`, `label_link()`, `focus_on_hotkey() -> bool` (false; a view that takes the focus when it answers a key the focused view had no use for, like `CheckBox`), `watches_pointer() -> bool` (false; a view that only watches the pointer, like `Tooltip`, sees mouse events without taking them from the views under it), `init_after_add()`, `constrain_to_parent_bounds()`, `set_owner_extent(Rect)`, `extent() -> Rect` (the view's own `(0,0,w,h)`; bounds are owner-relative), `get_redraw_union()`, `clear_move_tracking()`, `dump_to_file(..)`
 
 A `Box<T: View>` is itself a `View`, so `add(Box::new(v))` and `add(v)` are both accepted.
 
@@ -881,6 +881,8 @@ A titled single-line box drawn around related controls; it only draws (never foc
 
 #### Cluster Trait
 **Associated with View trait for radio button groups**
+- `hotkey(&self) -> Option<char>` - The `~` letter of the label, in upper case
+- `is_hotkey(&self, event: &Event) -> bool` - Whether the key is Alt plus that letter, or the letter alone
 
 ---
 

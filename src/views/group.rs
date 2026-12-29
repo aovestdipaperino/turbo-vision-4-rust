@@ -765,7 +765,16 @@ pub trait GroupLike: View {
                         .options()
                         .contains(Options::POST_PROCESS)
                     {
+                        let was_key = event.what == EventType::Keyboard;
                         self.dispatch_to_child(i, event);
+                        // Before the broadcast of a radio button goes round:
+                        // the button without the focus gives way.
+                        if was_key
+                            && event.what != EventType::Keyboard
+                            && self.group().children[i].focus_on_hotkey()
+                        {
+                            self.group_mut().focus_child(i);
+                        }
                     }
                 }
 
