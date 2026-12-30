@@ -1286,9 +1286,9 @@ impl PuzzleView {
         // Find the empty space
         let mut empty_x = 0;
         let mut empty_y = 0;
-        for i in 0..4 {
-            for j in 0..4 {
-                if self.board[i][j] == ' ' {
+        for (i, row) in self.board.iter().enumerate() {
+            for (j, &tile) in row.iter().enumerate() {
+                if tile == ' ' {
                     empty_x = j;
                     empty_y = i;
                     break;
@@ -1367,17 +1367,15 @@ impl PuzzleView {
     }
 
     fn win_check(&mut self) {
-        let solution = "ABCDEFGHIJKLMNO ";
-        let mut idx = 0;
-        for i in 0..4 {
-            for j in 0..4 {
-                if self.board[i][j] != solution.chars().nth(idx).unwrap() {
-                    return;
-                }
-                idx += 1;
-            }
+        if self
+            .board
+            .iter()
+            .flatten()
+            .copied()
+            .eq("ABCDEFGHIJKLMNO ".chars())
+        {
+            self.solved = true;
         }
-        self.solved = true;
     }
 }
 

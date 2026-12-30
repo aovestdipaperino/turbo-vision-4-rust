@@ -97,8 +97,7 @@ fn main() -> turbo_vision::core::error::Result<()> {
     let text_of = |h| {
         dialog
             .get(h)
-            .map(|f: &InputLine| f.text().to_string())
-            .unwrap_or_default()
+            .map_or_else(String::new, |f: &InputLine| f.text().to_string())
     };
     let first = text_of(first_name);
     let last = text_of(last_name);

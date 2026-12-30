@@ -37,8 +37,7 @@ fn main() -> turbo_vision::core::error::Result<()> {
 fn text_of(dialog: &Dialog, field: Handle<InputLine>) -> String {
     dialog
         .get(field)
-        .map(|f| f.text().to_string())
-        .unwrap_or_default()
+        .map_or_else(String::new, |f| f.text().to_string())
 }
 
 fn demo_all_validators(app: &mut Application) {
