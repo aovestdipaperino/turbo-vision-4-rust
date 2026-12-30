@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- Drawing the shadow of a view narrower than the shadow itself (two columns on
+  most terminals) panicked with a capacity overflow, because the width of the
+  bottom part became negative. Such a view now has only the right part.
+
 ## [4.3.0] - 2026-12-05
 
 ### Added
