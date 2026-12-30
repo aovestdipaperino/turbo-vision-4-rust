@@ -38,6 +38,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **German** (`de`) is a built-in language: the buttons, message boxes, dialogs
   and help windows follow `set_locale("de")` and `LANG=de_DE.UTF-8`. The gallery's
   Languages demo has a button for it.
+### Added
+- **Themes with true colors.** `Application::set_colors` gives the entries of the
+  application palette as `Attr`s, so a theme may use `TvColor::Rgb` and styles.
+  An entry without one still comes from the byte palette, and nothing changes
+  until it is called.
 
 ## [4.3.0] - 2026-12-05
 

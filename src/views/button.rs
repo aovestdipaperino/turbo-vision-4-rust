@@ -281,13 +281,14 @@ impl View for Button {
 
         // Shadow attribute - Borland uses spaces where BG is visible, we use blocks where FG is visible
         // So we swap FG/BG: 0x70 (Black on LightGray) becomes 0x07 (LightGray on Black)
+        use crate::core::palette::Attr;
         let mut shadow_attr = self.map_color(BUTTON_SHADOW);
 
         // If shadow mapping failed, use a default shadow color.
         // With the QCell palette chain, this should not normally trigger.
-        if shadow_attr.to_u8() == 0xCF {
+        // Compared as an attribute: `to_u8` rounds a true color.
+        if shadow_attr == Attr::from_u8(0xCF) {
             // ERROR_ATTR
-            use crate::core::palette::Attr;
             // Default: White on Black (standard shadow)
             shadow_attr = Attr::from_u8(0x07);
         }

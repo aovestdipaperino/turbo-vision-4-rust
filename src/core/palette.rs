@@ -580,12 +580,45 @@ impl Default for Palette {
 
 /// Standard palette definitions matching Borland Turbo Vision
 pub mod palettes {
+    use super::Attr;
     use std::cell::RefCell;
 
     thread_local! {
         /// Custom application palette that overrides CP_APP_COLOR if set
         /// This allows runtime palette customization for theming
         static CUSTOM_APP_PALETTE: RefCell<Option<Vec<u8>>> = const { RefCell::new(None) };
+
+        /// Colors that go before the application palette, entry by entry.
+        static CUSTOM_APP_COLORS: RefCell<Option<Vec<Attr>>> = const { RefCell::new(None) };
+    }
+
+    /// Give the entries of the application palette full attributes, so a theme
+    /// can use true colors ([`TvColor::Rgb`](super::TvColor::Rgb)) and styles.
+    ///
+    /// `colors[0]` is entry 1. The entries go before those of
+    /// [`set_custom_palette`]; an entry past the end of `colors` still comes
+    /// from the palette. `None` removes them.
+    pub fn set_custom_colors(colors: Option<Vec<Attr>>) {
+        CUSTOM_APP_COLORS.with(|c| *c.borrow_mut() = colors);
+    }
+
+    /// The colors set with [`set_custom_colors`].
+    pub fn get_custom_colors() -> Option<Vec<Attr>> {
+        CUSTOM_APP_COLORS.with(|c| c.borrow().clone())
+    }
+
+    /// Entry `index` (1-based) of the application palette, or `None` when the
+    /// palette has no color there.
+    pub fn get_app_color(index: u8) -> Option<Attr> {
+        let at = usize::from(index).checked_sub(1)?;
+        let color = CUSTOM_APP_COLORS.with(|c| c.borrow().as_ref()?.get(at).copied());
+        color.or_else(|| {
+            let byte = CUSTOM_APP_PALETTE.with(|p| match p.borrow().as_ref() {
+                Some(custom) => custom.get(at).copied(),
+                None => CP_APP_COLOR.get(at).copied(),
+            });
+            byte.filter(|&byte| byte != 0).map(Attr::from_u8)
+        })
     }
 
     /// Set a custom application palette

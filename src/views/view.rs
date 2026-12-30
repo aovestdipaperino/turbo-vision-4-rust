@@ -442,17 +442,7 @@ pub trait View {
         // skip the chain walk and go directly to the app palette.
 
         // Step 3: Resolve through application palette (1-indexed)
-        let app_palette_data = palettes::get_app_palette();
-        let app_index = (color as usize).wrapping_sub(1);
-        if app_index < app_palette_data.len() {
-            let final_color = app_palette_data[app_index];
-            if final_color == 0 {
-                return Attr::from_u8(ERROR_ATTR);
-            }
-            Attr::from_u8(final_color)
-        } else {
-            Attr::from_u8(ERROR_ATTR)
-        }
+        palettes::get_app_color(color).unwrap_or(Attr::from_u8(ERROR_ATTR))
     }
 }
 
