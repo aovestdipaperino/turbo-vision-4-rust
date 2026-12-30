@@ -5,6 +5,7 @@
 use crate::core::draw::DrawBuffer;
 use crate::core::event::Event;
 use crate::core::geometry::Rect;
+use crate::core::palette::Attr;
 use crate::core::state::Options;
 use crate::core::state::{SHADOW_ATTR, State, StateFlags, shadow_size};
 use crate::terminal::Terminal;
@@ -404,7 +405,7 @@ pub trait View {
     /// # Returns
     /// The final color attribute
     fn map_color(&self, color_index: u8) -> crate::core::palette::Attr {
-        use crate::core::palette::{Attr, palettes};
+        use crate::core::palette::palettes;
 
         // Borland's errorAttr = 0xCF (Light Red/Magenta background, White foreground)
         const ERROR_ATTR: u8 = 0xCF;
@@ -470,6 +471,34 @@ pub fn write_line_to_terminal(terminal: &mut Terminal, x: i16, y: i16, buf: &Dra
     terminal.write_line(x, y, &buf.data);
 }
 
+thread_local! {
+    /// Set with [`set_shadow_attr`].
+    static SHADOW_COLORS: std::cell::Cell<Option<Attr>> = const { std::cell::Cell::new(None) };
+}
+
+/// Give the text under a shadow this attribute, as Borland's `shadowAttr`
+/// does. `None`, the default, darkens each cell's own colors by half.
+///
+/// The darkened colors are true colors, and a dark theme shows little of
+/// them; both are reasons to choose the attribute. The setting is per thread,
+/// like the application palette. Redraw the screen after a change
+/// ([`Application::needs_redraw`](crate::app::Application::needs_redraw)).
+pub fn set_shadow_attr(attr: Option<Attr>) {
+    SHADOW_COLORS.set(attr);
+}
+
+/// The attribute set with [`set_shadow_attr`].
+pub fn shadow_attr() -> Option<Attr> {
+    SHADOW_COLORS.get()
+}
+
+/// What a cell with `attr` looks like under a shadow.
+fn shaded(attr: Attr) -> Attr {
+    const SHADOW_FACTOR: f32 = 0.5; // Darken to 50% of original brightness
+
+    shadow_attr().unwrap_or_else(|| attr.darken(SHADOW_FACTOR))
+}
+
 /// Draw shadow for arbitrary bounds (for non-view elements like temporary dropdowns)
 ///
 /// Note: Views should use the `draw_shadow()` trait method instead, which gets bounds
@@ -477,10 +506,6 @@ pub fn write_line_to_terminal(terminal: &mut Terminal, x: i16, y: i16, buf: &Dra
 /// This standalone function is only for special cases where you're drawing shadows
 /// for elements that aren't views (e.g., temporary dropdowns).
 pub fn draw_shadow_bounds(terminal: &mut Terminal, bounds: Rect) {
-    use crate::core::palette::Attr;
-
-    const SHADOW_FACTOR: f32 = 0.5; // Darken to 50% of original brightness
-
     let ss = shadow_size();
     let mut buf = DrawBuffer::new(ss.0 as usize);
 
@@ -492,9 +517,8 @@ pub fn draw_shadow_bounds(terminal: &mut Terminal, bounds: Rect) {
 
             // Read the existing cell at this position
             if let Some(existing_cell) = terminal.read_cell(x, y) {
-                // Darken the existing cell's attribute
-                let darkened_attr = existing_cell.attr.darken(SHADOW_FACTOR);
-                buf.put_char(i as usize, existing_cell.ch, darkened_attr);
+                let shaded_attr = shaded(existing_cell.attr);
+                buf.put_char(i as usize, existing_cell.ch, shaded_attr);
             } else {
                 // Out of bounds - use default shadow
                 let default_attr = Attr::from_u8(SHADOW_ATTR);
@@ -515,9 +539,8 @@ pub fn draw_shadow_bounds(terminal: &mut Terminal, bounds: Rect) {
 
         // Read the existing cell at this position
         if let Some(existing_cell) = terminal.read_cell(x, shadow_y) {
-            // Darken the existing cell's attribute
-            let darkened_attr = existing_cell.attr.darken(SHADOW_FACTOR);
-            bottom_buf.put_char(i, existing_cell.ch, darkened_attr);
+            let shaded_attr = shaded(existing_cell.attr);
+            bottom_buf.put_char(i, existing_cell.ch, shaded_attr);
         } else {
             // Out of bounds - use default shadow
             let default_attr = Attr::from_u8(SHADOW_ATTR);
@@ -644,7 +667,7 @@ forward_view_through_box!(Box<T>);
 mod tests {
     use super::*;
     use crate::core::draw::Cell;
-    use crate::core::palette::{Attr, TvColor};
+    use crate::core::palette::TvColor;
 
     /// Fills the terminal, draws the shadow of `bounds` and tells which cells changed.
     fn shaded_cells(bounds: Rect) -> Vec<(i16, i16)> {
@@ -760,5 +783,31 @@ mod tests {
         assert_eq!(p.options(), Options::from_bits(0x0004));
         p.set_bounds(Rect::new(0, 0, 8, 8));
         assert_eq!(p.core().bounds, Rect::new(0, 0, 8, 8));
+    }
+
+    #[test]
+    fn a_shadow_attribute_replaces_the_darkening() {
+        let look = |shadow: Option<Attr>| {
+            let mut terminal = crate::test_util::test_terminal(20, 8);
+            let ground = Cell::new('.', Attr::new(TvColor::LightGray, TvColor::Blue));
+            for y in 0..8 {
+                for x in 0..20 {
+                    terminal.write_cell(x, y, ground);
+                }
+            }
+            set_shadow_attr(shadow);
+            draw_shadow_bounds(&mut terminal, Rect::new(4, 2, 10, 5));
+            set_shadow_attr(None);
+            let (wide, _) = shadow_size();
+            [(10, 4), (4 + wide, 5), (1, 1)].map(|(x, y)| terminal.read_cell(x, y).unwrap())
+        };
+        let ground = Attr::new(TvColor::LightGray, TvColor::Blue);
+        let attr = Attr::new(TvColor::DarkGray, TvColor::Rgb { r: 1, g: 2, b: 3 });
+        assert_eq!(
+            look(None).map(|c| c.attr),
+            [ground.darken(0.5), ground.darken(0.5), ground]
+        );
+        assert_eq!(look(Some(attr)).map(|c| c.attr), [attr, attr, ground]);
+        assert_eq!(look(Some(attr)).map(|c| c.ch), ['.'; 3], "the text stays");
     }
 }

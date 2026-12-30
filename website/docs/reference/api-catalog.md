@@ -2034,6 +2034,7 @@ All UI components implement the `View` trait, which provides:
 4. **Shadow Support:**
    - `has_shadow()` - Shadow presence
    - `shadow_bounds()` - Bounds including shadow
+   - `view::set_shadow_attr(Option<Attr>)` / `view::shadow_attr()` - One attribute for all shadows instead of darkened cells
 
 5. **Cursor Management:**
    - `update_cursor()` - Cursor positioning for input fields
