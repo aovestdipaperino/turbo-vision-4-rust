@@ -52,6 +52,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `core::state::set_shadow_in_limits(false)` lets windows reach the right and
   bottom edge of the desktop, their shadow going past it, as in Borland's
   `TView::moveGrow`. By default a window is still moved so that its shadow fits.
+### Added
+- `Terminal::set_redraw_after_pause` sends the whole screen at the first key or
+  mouse press after a pause, which repairs a screen the terminal cleared by
+  itself (Cmd+K on macOS). Off by default.
 
 ## [4.3.0] - 2026-12-05
 

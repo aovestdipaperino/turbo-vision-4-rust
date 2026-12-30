@@ -554,6 +554,8 @@ starts in English. With the feature off, messages are read as plain text with
 - `write_line(&mut self, x: u16, y: u16, cells: &[Cell])` - Write line from draw buffer
 - `clear(&mut self)` - Clear entire screen
 - `flush(&mut self) -> io::Result<()>` - Flush changes to terminal (double-buffered)
+- `force_full_redraw(&mut self)` - Send all cells at the next flush
+- `set_redraw_after_pause(&mut self, pause: Option<Duration>)` - Send all cells at the first key or mouse press after a pause, for terminals that clear their window by themselves
 
 **Cursor Control:**
 - `show_cursor(&mut self, x: u16, y: u16) -> io::Result<()>` - Show cursor at position
