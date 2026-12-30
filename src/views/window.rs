@@ -441,6 +441,16 @@ impl Window {
         self.explicit_drag_limits = Some(limits);
     }
 
+    /// The columns and rows kept free for the shadow at the far edges
+    /// (see [`set_shadow_in_limits`](crate::core::state::set_shadow_in_limits)).
+    fn shadow_in_limits(&self) -> (i16, i16) {
+        if self.core.state.contains(State::SHADOW) && crate::core::state::shadow_in_limits() {
+            shadow_size()
+        } else {
+            (0, 0)
+        }
+    }
+
     /// Constrain window bounds to drag limits
     /// Ensures window is positioned within parent bounds (including shadow)
     /// Matches Borland: `TView` position is constrained during `locate()`
@@ -450,11 +460,7 @@ impl Window {
         let height = self.core.bounds.height();
 
         // Account for shadow when constraining edges
-        let (shadow_x, shadow_y) = if self.core.state.contains(State::SHADOW) {
-            shadow_size()
-        } else {
-            (0, 0)
-        };
+        let (shadow_x, shadow_y) = self.shadow_in_limits();
 
         let mut new_x = self.core.bounds.a.x;
         let mut new_y = self.core.bounds.a.y;
@@ -773,11 +779,7 @@ pub trait WindowLike: GroupLike {
                 let height = self.bounds().height();
 
                 // Account for shadow when constraining edges
-                let (shadow_x, shadow_y) = if self.state().contains(State::SHADOW) {
-                    shadow_size()
-                } else {
-                    (0, 0)
-                };
+                let (shadow_x, shadow_y) = self.window().shadow_in_limits();
 
                 // Apply drag constraints to keep window fully within parent bounds
                 // Matches Borland: dmLimitLoX | dmLimitLoY | dmLimitHiX | dmLimitHiY (full containment),
@@ -1897,5 +1899,52 @@ mod tests {
         assert_eq!(page_lit(&mut app), [false, false]);
         app.step(&mut (), Some(Event::command(crate::core::command::CM_NEXT)));
         assert_eq!(page_lit(&mut app), [false, true]);
+    }
+
+    /// How far a 20x5 window with a shadow ends from the far corner of its
+    /// limits: put there, dragged there, and as a modal dialog.
+    fn far_corners(limit_shadow: bool) -> [Point; 3] {
+        use crate::app::Application;
+        use crate::core::event::MB_LEFT_BUTTON;
+        use crate::views::dialog::Dialog;
+
+        crate::core::state::set_shadow_in_limits(limit_shadow);
+        let mut app = Application::with_terminal(crate::test_util::test_terminal(60, 20));
+        let far = Rect::new(40, 15, 60, 20);
+
+        app.desktop.add(Window::new(far, "Added"));
+        let added = app.desktop.child_at(0).bounds().b;
+
+        let mut window = Window::new(Rect::new(0, 0, 20, 5), "Dragged");
+        window.set_drag_limits(Rect::new(0, 0, 60, 20));
+        for (what, x, y) in [(EventType::MouseDown, 8, 0), (EventType::MouseMove, 90, 50)] {
+            window.handle_event(&mut Event::mouse(
+                what,
+                Point::new(x, y),
+                MB_LEFT_BUTTON,
+                false,
+            ));
+        }
+
+        let mut dialog = Dialog::new(far, "Modal");
+        dialog.prepare_modal(&mut app);
+        crate::core::state::set_shadow_in_limits(true);
+        // Windows are placed inside the desktop, a modal dialog on the screen.
+        let desktop = app.desktop.get_bounds();
+        [
+            Point::new(desktop.width() - added.x, desktop.height() - added.y),
+            Point::new(60 - window.bounds().b.x, 20 - window.bounds().b.y),
+            Point::new(
+                desktop.b.x - dialog.bounds().b.x,
+                desktop.b.y - dialog.bounds().b.y,
+            ),
+        ]
+    }
+
+    #[test]
+    fn a_window_reaches_the_edge_when_its_shadow_may_go_past_it() {
+        let (x, y) = shadow_size();
+        assert_eq!(far_corners(true), [Point::new(x, y); 3]);
+        assert_eq!(far_corners(false), [Point::new(0, 0); 3]);
     }
 }
