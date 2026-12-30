@@ -7,6 +7,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+Thanks to [@ttanner](https://github.com/ttanner), who contributed the changes in
+this section (#135 to #149).
+
+### Added
+- **German** (`de`) is a built-in language: the buttons, message boxes, dialogs
+  and help windows follow `set_locale("de")` and `LANG=de_DE.UTF-8`. The gallery's
+  Languages demo has a button for it.
+- **Themes with true colors.** `Application::set_colors` gives the entries of the
+  application palette as `Attr`s, so a theme may use `TvColor::Rgb` and styles.
+  An entry without one still comes from the byte palette, and nothing changes
+  until it is called.
+- `views::view::set_shadow_attr` gives all shadows one attribute, as Borland's
+  `shadowAttr` does, for themes in which the darkened cells do not show. The
+  default is unchanged.
+- `core::state::set_shadow_in_limits(false)` lets windows reach the right and
+  bottom edge of the desktop, their shadow going past it, as in Borland's
+  `TView::moveGrow`. By default a window is still moved so that its shadow fits.
+- `Terminal::set_redraw_after_pause` sends the whole screen at the first key or
+  mouse press after a pause, which repairs a screen the terminal cleared by
+  itself (Cmd+K on macOS). Off by default.
+- `View::focus_on_hotkey` (default `false`): a group gives the focus to such a
+  view when it answers a key that the focused view had no use for. `CheckBox`,
+  `RadioButton`, `CheckBoxes` and `RadioButtons` return `true`.
+- `Cluster::hotkey` and `Cluster::is_hotkey`, for the `~` letter of a label.
+
 ### Fixed
 - Drawing the shadow of a view narrower than the shadow itself (two columns on
   most terminals) panicked with a capacity overflow, because the width of the
@@ -34,40 +59,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   window below it.
 - The Open and Cancel buttons of a `FileDialog` have room for a long label: from
   eight letters on, the label covered the shadow at the right edge.
-### Added
-- **German** (`de`) is a built-in language: the buttons, message boxes, dialogs
-  and help windows follow `set_locale("de")` and `LANG=de_DE.UTF-8`. The gallery's
-  Languages demo has a button for it.
-### Added
-- **Themes with true colors.** `Application::set_colors` gives the entries of the
-  application palette as `Attr`s, so a theme may use `TvColor::Rgb` and styles.
-  An entry without one still comes from the byte palette, and nothing changes
-  until it is called.
-
-### Added
-- `views::view::set_shadow_attr` gives all shadows one attribute, as Borland's
-  `shadowAttr` does, for themes in which the darkened cells do not show. The
-  default is unchanged.
-### Added
-- `core::state::set_shadow_in_limits(false)` lets windows reach the right and
-  bottom edge of the desktop, their shadow going past it, as in Borland's
-  `TView::moveGrow`. By default a window is still moved so that its shadow fits.
-### Added
-- `Terminal::set_redraw_after_pause` sends the whole screen at the first key or
-  mouse press after a pause, which repairs a screen the terminal cleared by
-  itself (Cmd+K on macOS). Off by default.
 - `CrosstermBackend`: a window dragged or resized past the edge of the terminal
   no longer follows the mouse when it comes back with the button released. A
   terminal does not report a release outside its window, and the backend passed
   the motions after it on with the button still held. The first motion without
   a button is now the missing `MouseUp`, and later ones carry no button.
-### Added
-- `View::focus_on_hotkey` (default `false`): a group gives the focus to such a
-  view when it answers a key that the focused view had no use for. `CheckBox`,
-  `RadioButton`, `CheckBoxes` and `RadioButtons` return `true`.
-- `Cluster::hotkey` and `Cluster::is_hotkey`, for the `~` letter of a label.
-
-### Fixed
 - The `~` letter of a `CheckBox` or `RadioButton` label was drawn as a hot key
   but did nothing. Alt plus the letter now focuses the control and toggles or
   selects it from anywhere in the group; so does the letter alone unless the

@@ -489,9 +489,10 @@ thread_local! {
 /// Give the text under a shadow this attribute, as Borland's `shadowAttr`
 /// does. `None`, the default, darkens each cell's own colors by half.
 ///
-/// The darkened colors are true colors, and a dark theme shows little of
-/// them; both are reasons to choose the attribute. The setting is per thread,
-/// like the application palette. Redraw the screen after a change
+/// Darkening maps the 16 named colors to the nearest of the 16 and keeps true
+/// colors true. On a dark theme it hardly shows, which is a reason to choose
+/// the attribute. The setting is per thread, like the application palette.
+/// Redraw the screen after a change
 /// ([`Application::needs_redraw`](crate::app::Application::needs_redraw)).
 pub fn set_shadow_attr(attr: Option<Attr>) {
     SHADOW_COLORS.set(attr);
