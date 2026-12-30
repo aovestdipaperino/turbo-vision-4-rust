@@ -132,7 +132,8 @@ The available flags are `Style::BOLD`, `Style::DIM`, `Style::ITALIC`,
 `Style::UNDERLINE`, `Style::REVERSE`, and `Style::STRIKETHROUGH`. Inspect a
 style with `attr.style.contains(Style::BOLD)` or `attr.style.is_empty()`.
 
-`swap()` and `darken()` preserve the style; only the colors change. Styles that
+`swap()` and `darken()` preserve the style; only the colors change. `darken()`
+keeps an RGB color RGB and maps one of the 16 colors to the nearest of the 16. Styles that
 a given terminal does not support degrade gracefully (they are simply ignored by
 that terminal).
 

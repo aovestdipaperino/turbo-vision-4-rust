@@ -425,13 +425,23 @@ impl Attr {
     /// Creates a darkened version of this attribute (for semi-transparent shadows)
     /// Reduces RGB values by the given factor (0.0 = black, 1.0 = unchanged)
     /// Default shadow factor is 0.5 (50% darker)
+    ///
+    /// `TvColor::Rgb` stays RGB; one of the 16 named colors becomes the nearest of the 16.
     pub fn darken(&self, factor: f32) -> Self {
         let darken_color = |color: TvColor| -> TvColor {
             let (r, g, b) = color.to_rgb();
             let new_r = (f32::from(r) * factor).min(255.0) as u8;
             let new_g = (f32::from(g) * factor).min(255.0) as u8;
             let new_b = (f32::from(b) * factor).min(255.0) as u8;
-            TvColor::from_rgb(new_r, new_g, new_b)
+            match color {
+                // An application that paints in RGB keeps its hues in the shadow.
+                TvColor::Rgb { .. } => TvColor::Rgb {
+                    r: new_r,
+                    g: new_g,
+                    b: new_b,
+                },
+                _ => TvColor::from_rgb(new_r, new_g, new_b),
+            }
         };
 
         Self {
@@ -1021,5 +1031,25 @@ mod tests {
         let a = Attr::new(TvColor::White, TvColor::Blue).underline();
         assert!(a.swap().style.contains(Style::UNDERLINE));
         assert!(a.darken(0.5).style.contains(Style::UNDERLINE));
+    }
+
+    /// An RGB color is darkened exactly; one of the 16 stays one of the 16.
+    #[test]
+    fn test_attr_darken_keeps_rgb() {
+        let rgb = TvColor::Rgb {
+            r: 200,
+            g: 150,
+            b: 101,
+        };
+        let shaded = Attr::new(rgb, TvColor::LightGray).darken(0.5);
+        assert_eq!(
+            shaded.fg,
+            TvColor::Rgb {
+                r: 100,
+                g: 75,
+                b: 50
+            }
+        );
+        assert_eq!(shaded.bg, TvColor::DarkGray);
     }
 }

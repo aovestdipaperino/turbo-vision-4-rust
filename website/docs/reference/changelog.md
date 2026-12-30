@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Drawing the shadow of a view narrower than the shadow itself (two columns on
   most terminals) panicked with a capacity overflow, because the width of the
   bottom part became negative. Such a view now has only the right part.
+- `Attr::darken`, and so every shadow, turned `TvColor::Rgb` colors into the
+  nearest of the 16 named ones, which gave stray colors in the shadow of a
+  window over RGB content. RGB colors are now darkened as RGB; the 16 colors
+  give what they gave before.
 
 ## [4.3.0] - 2026-12-05
 
