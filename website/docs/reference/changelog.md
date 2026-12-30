@@ -25,6 +25,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - An `InputLine` that is full keeps a typed character to itself instead of
   passing it on to the button with that letter. Matches Borland:
   `TInputLine::handleEvent`.
+- A letter typed in the file list of a `FileDialog` goes to the next entry that
+  begins with it, instead of pressing the button or toggling the check box with
+  that letter. Matches Borland: `TFileList` is a `TSortedListBox`.
 
 ## [4.3.0] - 2026-12-05
 

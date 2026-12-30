@@ -561,6 +561,45 @@ impl FileDialog {
         }
     }
 
+    /// While the file list has the focus a typed letter is meant for it: it
+    /// goes to the next entry that begins with the letter, in either case, and
+    /// is used up even without one. Otherwise the button or check box with that
+    /// `~` letter would answer it. Alt plus the letter still reaches those.
+    /// Matches Borland: `TFileList` is a `TSortedListBox`, which takes the
+    /// typed characters.
+    fn type_ahead(&mut self, event: &mut Event) {
+        let Some(letter) = event.typed_char() else {
+            return;
+        };
+        if CHILD_LISTBOX >= self.dialog.child_count()
+            || !self.dialog.child_at(CHILD_LISTBOX).is_focused()
+        {
+            return;
+        }
+        if let Some(listbox) = self
+            .dialog
+            .child_at_mut(CHILD_LISTBOX)
+            .as_any_mut()
+            .downcast_mut::<ListBox>()
+        {
+            let count = self.files.len();
+            let current = listbox.get_selection().unwrap_or(0);
+            let letter = letter.to_lowercase();
+            // Directories are listed as `[name]`. The search wraps around and
+            // ends with the current entry.
+            let next = (1..=count).map(|step| (current + step) % count).find(|&i| {
+                let name = self.files[i].trim_start_matches('[');
+                name.chars()
+                    .next()
+                    .is_some_and(|first| first.to_lowercase().eq(letter.clone()))
+            });
+            if let Some(next) = next {
+                listbox.set_selection(next);
+            }
+        }
+        event.clear();
+    }
+
     /// Sync the `InputLine` with the current `ListBox` selection
     /// Matches Borland: `TFileList::focusItem()` broadcasts cmFileFocused when selection changes
     /// We read the `ListBox` selection after it has processed events
@@ -910,6 +949,7 @@ impl WindowLike for FileDialog {
 
 crate::impl_view_for_window!(FileDialog {
     fn handle_event(&mut self, event: &mut Event) {
+        self.type_ahead(event);
         self.dialog.handle_event(event);
         self.after_event(event);
     }
@@ -1335,6 +1375,53 @@ mod tests {
         fd.dialog.get_mut(handle).unwrap().set_checked(false);
         fd.apply_hidden_toggle();
         assert_eq!(listed(&fd), vec!["[src]", "main.rs"]);
+    }
+
+    /// A letter typed in the file list looks for a file; it does not reach the
+    /// check box or the buttons, which answer Alt plus their letter.
+    #[test]
+    fn a_letter_typed_in_the_file_list_belongs_to_the_list() {
+        let dir = hidden_fixture();
+        for name in ["hello.rs", "Hints.txt", "open.rs"] {
+            fs::write(dir.path().join(name), "").unwrap();
+        }
+        let mut fd = FileDialogBuilder::new()
+            .bounds(Rect::new(0, 0, 60, 20))
+            .title("Open")
+            .initial_dir(dir.path().to_path_buf())
+            .hidden_toggle(true)
+            .build();
+        fd.dialog.set_focus_to_child(CHILD_LISTBOX);
+        let hidden = fd.hidden_checkbox.unwrap();
+
+        // Both cases, round and round; a directory by its name; no such entry.
+        for (letter, name) in [
+            ('h', "Hints.txt"),
+            ('H', "hello.rs"),
+            ('h', "Hints.txt"),
+            ('s', "[src]"),
+            ('o', "open.rs"),
+            ('q', "open.rs"),
+        ] {
+            let mut event = Event::text(letter);
+            View::handle_event(&mut fd, &mut event);
+            assert_eq!(event.what, EventType::Nothing, "{letter}");
+            assert_eq!(fd.files[fd.selected_file_index], name, "{letter}");
+            assert!(fd.dialog.child_at(CHILD_LISTBOX).is_focused(), "{letter}");
+        }
+        assert_eq!(fd.file_name_text(), "open.rs", "the name line follows");
+        assert!(!fd.dialog.get(hidden).unwrap().is_checked());
+        assert_eq!(fd.dialog.end_state(), 0, "no button was pressed");
+
+        View::handle_event(&mut fd, &mut Event::keyboard(crate::core::event::KB_ALT_H));
+        assert!(fd.dialog.get(hidden).unwrap().is_checked());
+
+        // In the name line a letter is typed as before.
+        fd.dialog.set_focus_to_child(CHILD_LISTBOX);
+        let list = fd.selected_file_index;
+        fd.dialog.set_initial_focus();
+        View::handle_event(&mut fd, &mut Event::text('h'));
+        assert_eq!(fd.selected_file_index, list);
     }
 
     #[test]
