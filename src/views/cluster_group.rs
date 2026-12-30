@@ -20,6 +20,9 @@
 //! | Home, End | First or last item |
 //! | Space | Toggle the item, or select it in a radio group |
 //! | Alt+letter | The item whose label marks that letter with tildes |
+//! | Letter | The same, unless the focused view takes it, as an input line does |
+//!
+//! The letters work from anywhere in the dialog and bring the focus along.
 //!
 //! Tab still leaves the cluster, because the whole cluster is one focus stop.
 //!
@@ -38,6 +41,7 @@
 //! assert_eq!(boxes.value(), 0b101);
 //! ```
 
+use super::cluster::is_key_of;
 use super::view::{View, ViewCore, write_line_to_terminal};
 use crate::core::command::CommandId;
 use crate::core::draw::DrawBuffer;
@@ -46,7 +50,7 @@ use crate::core::geometry::{Point, Rect};
 use crate::core::palette::{
     Attr, CLUSTER_DISABLED, CLUSTER_FOCUSED, CLUSTER_NORMAL, CLUSTER_SHORTCUT,
 };
-use crate::core::state::{State, StateFlags};
+use crate::core::state::{Options, State, StateFlags};
 use crate::terminal::Terminal;
 
 /// Key code for the space bar, which toggles or selects an item.
@@ -87,7 +91,7 @@ fn parse_label(text: &str) -> Item {
         }
         if let Some(letter) = chars.next() {
             if hotkey.is_none() {
-                hotkey = Some(letter.to_ascii_lowercase());
+                hotkey = Some(letter.to_lowercase().next().unwrap_or(letter));
                 hotkey_pos = Some(label.chars().count());
             }
             label.push(letter);
@@ -133,6 +137,7 @@ impl ClusterGroup {
         let mut group = Self {
             core: ViewCore {
                 bounds,
+                options: Options::POST_PROCESS, // The letters work without the focus
                 palette_chain: None,
                 ..ViewCore::default()
             },
@@ -221,12 +226,11 @@ impl ClusterGroup {
         self.focused_item = (self.focused_item as i32 + delta).clamp(0, last) as usize;
     }
 
-    /// Index of the item whose hotkey is `letter`.
-    fn item_for_hotkey(&self, letter: char) -> Option<usize> {
-        let letter = letter.to_ascii_lowercase();
+    /// Index of the item whose hotkey `event` is.
+    fn item_for_hotkey(&self, event: &Event) -> Option<usize> {
         self.items
             .iter()
-            .position(|i| i.enabled && i.hotkey == Some(letter))
+            .position(|i| i.enabled && i.hotkey.is_some_and(|c| is_key_of(event, c)))
     }
 
     /// Item under a point in the cluster's own space (where mouse events
@@ -327,13 +331,10 @@ impl ClusterGroup {
         }
 
         // Hotkeys work whether or not the cluster holds the focus, which is how
-        // a dialog's Alt shortcuts are expected to behave.
-        if event
-            .key_modifiers
-            .contains(crate::core::keys::KeyModifiers::ALT)
-        {
-            let letter = (event.key_code & 0xFF) as u8 as char;
-            if let Some(index) = self.item_for_hotkey(letter) {
+        // a dialog's Alt shortcuts are expected to behave. The owning Group
+        // then hands over the focus (`View::focus_on_hotkey`).
+        if !self.view_state.contains(State::DISABLED) {
+            if let Some(index) = self.item_for_hotkey(event) {
                 self.focused_item = index;
                 let changed = self.activate(index);
                 self.report(event, changed);
@@ -502,6 +503,10 @@ macro_rules! cluster_control {
                 true
             }
 
+            fn focus_on_hotkey(&self) -> bool {
+                true
+            }
+
             fn draw(&mut self, terminal: &mut Terminal) {
                 self.inner.draw(terminal);
             }
@@ -586,7 +591,11 @@ impl RadioButtons {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::event::{KB_ALT_B, KB_ALT_I, KB_ALT_L, KB_ALT_U};
     use crate::core::keys::KeyModifiers;
+    use crate::views::GroupLike;
+    use crate::views::handle::Handle;
+    use crate::views::input_line::InputLine;
 
     fn labels() -> Vec<String> {
         vec!["~B~old".into(), "~I~talic".into(), "~U~nderline".into()]
@@ -865,5 +874,149 @@ mod tests {
         r.set_selected(2);
         r.set_labels(vec!["one".into(), "two".into()]);
         assert_eq!(r.selected(), Some(0), "the stale bit fell away");
+    }
+
+    /// An input line with the focus, a check group and a radio group.
+    struct Form {
+        dialog: crate::views::dialog::Dialog,
+        input: Handle<InputLine>,
+        boxes: Handle<CheckBoxes>,
+        radios: Handle<RadioButtons>,
+    }
+
+    fn form() -> Form {
+        let mut dialog = crate::views::dialog::Dialog::new(Rect::new(0, 0, 40, 14), "Form");
+        let input = dialog.add_typed(InputLine::new(Rect::new(1, 1, 20, 2), 3));
+        let boxes = dialog.add_typed(CheckBoxes::new(Rect::new(1, 2, 20, 5), labels()));
+        let sizes = vec!["~S~mall".into(), "~L~arge".into()];
+        let radios = dialog.add_typed(RadioButtons::new(Rect::new(1, 6, 20, 8), sizes));
+        dialog.set_initial_focus();
+        Form {
+            dialog,
+            input,
+            boxes,
+            radios,
+        }
+    }
+
+    impl Form {
+        fn press(&mut self, mut event: Event) -> Event {
+            self.dialog.handle_event(&mut event);
+            event
+        }
+
+        fn boxes(&self) -> &CheckBoxes {
+            self.dialog.get(self.boxes).unwrap()
+        }
+
+        fn radios(&self) -> &RadioButtons {
+            self.dialog.get(self.radios).unwrap()
+        }
+
+        fn input(&self) -> &InputLine {
+            self.dialog.get(self.input).unwrap()
+        }
+    }
+
+    #[test]
+    fn alt_and_a_letter_reach_a_group_from_another_control() {
+        let mut form = form();
+        let event = form.press(key(KB_ALT_U));
+        assert_eq!(event.what, EventType::Nothing, "the key is used up");
+        assert_eq!(form.boxes().value(), 0b100);
+        assert_eq!(form.boxes().focused_item(), 2);
+        assert!(form.boxes().is_focused() && !form.input().is_focused());
+        form.press(key(KB_ALT_L));
+        assert_eq!(form.radios().selected(), Some(1));
+        assert!(form.radios().is_focused() && !form.boxes().is_focused());
+        // The item that is selected already takes the focus all the same.
+        form.press(key(KB_ALT_B));
+        form.press(key(KB_ALT_L));
+        assert_eq!(form.radios().selected(), Some(1));
+        assert!(form.radios().is_focused());
+    }
+
+    #[test]
+    fn alt_and_a_letter_work_inside_the_focused_group() {
+        let mut c = boxes();
+        for value in [0b010, 0b000] {
+            let mut e = key(KB_ALT_I);
+            c.handle_event(&mut e);
+            assert_eq!(e.what, EventType::Nothing);
+            assert_eq!(c.value(), value);
+        }
+        // Once for each key in a dialog, too.
+        let mut form = form();
+        form.press(key(KB_ALT_B));
+        form.press(key(KB_ALT_I));
+        assert_eq!(form.boxes().value(), 0b011);
+    }
+
+    #[test]
+    fn a_disabled_item_or_group_does_not_answer_its_letter() {
+        let mut form = form();
+        let group = form.dialog.get_mut(form.boxes).unwrap();
+        group.set_enabled(1, false);
+        let event = form.press(key(KB_ALT_I));
+        assert_eq!(event.what, EventType::Keyboard, "the key goes on");
+        let group = form.dialog.get_mut(form.boxes).unwrap();
+        group.set_state_flag(State::DISABLED, true);
+        let event = form.press(key(KB_ALT_B));
+        assert_eq!(event.what, EventType::Keyboard);
+        assert_eq!(form.boxes().value(), 0);
+        assert!(form.input().is_focused());
+    }
+
+    #[test]
+    fn a_letter_alone_works_unless_an_input_line_takes_it() {
+        let mut form = form();
+        // The line holds three characters: the fourth finds no room.
+        for _ in 0..4 {
+            form.press(Event::text('b'));
+        }
+        assert_eq!(form.input().text(), "bbb");
+        assert_eq!(form.boxes().value(), 0);
+        form.press(key(KB_ALT_L));
+        form.press(Event::text('b'));
+        assert_eq!(form.boxes().value(), 0b001);
+        assert!(form.boxes().is_focused());
+    }
+
+    /// The change is still told, and to every view.
+    #[test]
+    fn a_letter_from_another_control_broadcasts_the_change() {
+        use std::{cell::Cell, rc::Rc};
+        struct Listener(ViewCore, Rc<Cell<u32>>);
+        impl View for Listener {
+            fn core(&self) -> &ViewCore {
+                &self.0
+            }
+            fn core_mut(&mut self) -> &mut ViewCore {
+                &mut self.0
+            }
+            fn draw(&mut self, _: &mut Terminal) {}
+            fn handle_event(&mut self, event: &mut Event) {
+                if event.what == EventType::Broadcast && event.command == 4242 {
+                    self.1.set(self.1.get() + 1);
+                }
+            }
+            fn get_palette(&self) -> Option<crate::core::palette::Palette> {
+                None
+            }
+            fn as_any(&self) -> &dyn std::any::Any {
+                self
+            }
+            fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
+                self
+            }
+        }
+        let mut form = form();
+        let heard = Rc::new(Cell::new(0));
+        let core = ViewCore::new(Rect::new(30, 1, 31, 2));
+        form.dialog.add(Listener(core, Rc::clone(&heard)));
+        let group = form.dialog.get_mut(form.boxes).unwrap();
+        group.set_on_change(4242);
+        form.press(key(KB_ALT_U));
+        assert_eq!(heard.get(), 1);
     }
 }

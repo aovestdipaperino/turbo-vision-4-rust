@@ -18,9 +18,10 @@
 //   View trait + Cluster trait → CheckBox, RadioButton (embed ClusterState)
 
 use super::view::View;
-use crate::core::event::{Event, EventType};
+use crate::core::event::{Event, EventType, alt_code};
 use crate::core::palette::Attr;
 use crate::core::palette::{CLUSTER_FOCUSED, CLUSTER_NORMAL, CLUSTER_SHORTCUT};
+use crate::core::state::State;
 
 /// State management for cluster (button group) components
 ///
@@ -39,7 +40,7 @@ pub struct ClusterState {
     /// Radio buttons with same `group_id` are mutually exclusive
     pub group_id: u16,
 
-    /// Whether to enable keyboard selection with space
+    /// Whether to enable keyboard selection with space and the `~` letter
     pub enable_keyboard: bool,
 }
 
@@ -82,6 +83,19 @@ impl Default for ClusterState {
     fn default() -> Self {
         Self::new()
     }
+}
+
+/// Whether `event` is Alt plus `letter`, or the letter alone, in either case.
+///
+/// Matches Borland: `TCluster::handleEvent`, which tests `getAltCode(c)` and
+/// the typed character.
+pub(super) fn is_key_of(event: &Event, letter: char) -> bool {
+    let upper = |c: char| c.to_uppercase().next().unwrap_or(c);
+    event.what == EventType::Keyboard
+        && (alt_code(letter) == Some(event.key_code)
+            || event
+                .typed_char()
+                .is_some_and(|c| upper(c) == upper(letter)))
 }
 
 /// Trait for button group (cluster) components
@@ -153,14 +167,31 @@ pub trait Cluster: View {
         }
     }
 
+    /// The `~` letter of the label in upper case, or None without one.
+    ///
+    /// Matches Borland: `hotKey()`
+    fn hotkey(&self) -> Option<char> {
+        let letter = self.get_label().split_once('~')?.1.chars().next()?;
+        (letter != '~').then(|| letter.to_uppercase().next().unwrap_or(letter))
+    }
+
+    /// Whether `event` is the key of the `~` letter: with Alt, or the letter
+    /// alone, which gets here only if the focused view had no use for it.
+    fn is_hotkey(&self, event: &Event) -> bool {
+        self.hotkey().is_some_and(|hotkey| is_key_of(event, hotkey))
+    }
+
     /// Handle standard cluster events
     ///
     /// Matches Borland: `TCluster::handleEvent()` keyboard and mouse logic
     /// Returns true if event was handled
     fn handle_cluster_event(&mut self, event: &mut Event) -> bool {
         match event.what {
-            EventType::Keyboard if self.is_focused() => {
-                if self.cluster_state().enable_keyboard && event.key_code == ' ' as u16 {
+            EventType::Keyboard if self.cluster_state().enable_keyboard => {
+                let space = self.is_focused() && event.key_code == ' ' as u16;
+                // The letter works without the focus, which the owning Group
+                // then hands over (`View::focus_on_hotkey`).
+                if space || (!self.state().contains(State::DISABLED) && self.is_hotkey(event)) {
                     self.on_space_pressed();
                     self.after_press(event);
                     return true;
@@ -226,6 +257,157 @@ pub trait Cluster: View {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::event::{KB_ALT_C, KB_ALT_M, KB_ALT_P, KB_ALT_X};
+    use crate::core::geometry::Rect;
+    use crate::views::GroupLike;
+    use crate::views::checkbox::CheckBox;
+    use crate::views::dialog::Dialog;
+    use crate::views::handle::Handle;
+    use crate::views::input_line::InputLine;
+    use crate::views::radiobutton::RadioButton;
+
+    /// An input line with the focus, a check box and two radio buttons.
+    struct Form {
+        dialog: Dialog,
+        input: Handle<InputLine>,
+        case: Handle<CheckBox>,
+        mono: Handle<RadioButton>,
+        plain: Handle<RadioButton>,
+    }
+
+    fn form() -> Form {
+        let row = |y| Rect::new(1, y, 20, y + 1);
+        let mut dialog = Dialog::new(Rect::new(0, 0, 40, 12), "Form");
+        let input = dialog.add_typed(InputLine::new(row(1), 3));
+        let case = dialog.add_typed(CheckBox::new(row(2), "Match ~c~ase"));
+        let mut first = RadioButton::new(row(3), "~M~ono", 1);
+        first.select();
+        let mono = dialog.add_typed(first);
+        let plain = dialog.add_typed(RadioButton::new(row(4), "~P~lain", 1));
+        dialog.set_initial_focus();
+        Form {
+            dialog,
+            input,
+            case,
+            mono,
+            plain,
+        }
+    }
+
+    impl Form {
+        fn press(&mut self, mut event: Event) -> Event {
+            self.dialog.handle_event(&mut event);
+            event
+        }
+
+        fn checked(&self) -> bool {
+            self.dialog.get(self.case).unwrap().is_checked()
+        }
+
+        /// Whether the first and the second radio button is selected.
+        fn radios(&self) -> (bool, bool) {
+            let on = |h| self.dialog.get::<RadioButton>(h).unwrap().is_selected();
+            (on(self.mono), on(self.plain))
+        }
+    }
+
+    #[test]
+    fn alt_and_the_letter_toggle_a_check_box_and_focus_it() {
+        let mut form = form();
+        let event = form.press(Event::keyboard(KB_ALT_C));
+        assert_eq!(event.what, EventType::Nothing, "the key is used up");
+        assert!(form.checked());
+        assert!(form.dialog.get(form.case).unwrap().is_focused());
+        assert!(!form.dialog.get(form.input).unwrap().is_focused());
+        // With the focus on the box, too, one key is one toggle.
+        form.press(Event::keyboard(KB_ALT_C));
+        assert!(!form.checked());
+    }
+
+    #[test]
+    fn alt_and_the_letter_select_one_radio_button_of_the_group() {
+        let mut form = form();
+        // From the input line, then from one button to the other and back.
+        form.press(Event::keyboard(KB_ALT_P));
+        assert_eq!(form.radios(), (false, true));
+        assert!(form.dialog.get(form.plain).unwrap().is_focused());
+        form.press(Event::keyboard(KB_ALT_M));
+        assert_eq!(form.radios(), (true, false));
+        form.press(Event::keyboard(KB_ALT_P));
+        assert_eq!(form.radios(), (false, true));
+        form.press(Event::keyboard(KB_ALT_P));
+        assert_eq!(form.radios(), (false, true), "selecting is no toggle");
+        assert!(!form.checked());
+    }
+
+    #[test]
+    fn a_letter_alone_belongs_to_the_input_line_that_has_the_focus() {
+        let mut form = form();
+        // The line holds three characters: the fourth finds no room.
+        for _ in 0..4 {
+            let event = form.press(Event::text('c'));
+            assert_eq!(event.what, EventType::Nothing);
+        }
+        assert_eq!(form.dialog.get(form.input).unwrap().text(), "ccc");
+        assert!(!form.checked());
+        // On a check box or a radio button nobody types.
+        form.press(Event::keyboard(KB_ALT_P));
+        form.press(Event::text('C'));
+        assert!(form.checked());
+        form.press(Event::text('m'));
+        assert_eq!(form.radios(), (true, false));
+    }
+
+    #[test]
+    fn a_disabled_box_does_not_answer_its_letter() {
+        let mut form = form();
+        let case = form.dialog.get_mut(form.case).unwrap();
+        case.set_state_flag(State::DISABLED, true);
+        let event = form.press(Event::keyboard(KB_ALT_C));
+        assert_eq!(event.what, EventType::Keyboard, "the key goes on");
+        assert!(!form.checked());
+        assert!(form.dialog.get(form.input).unwrap().is_focused());
+    }
+
+    #[test]
+    fn keyboard_use_can_be_switched_off() {
+        let mut form = form();
+        let case = form.dialog.get_mut(form.case).unwrap();
+        case.cluster_state_mut().enable_keyboard = false;
+        form.press(Event::keyboard(KB_ALT_C));
+        assert!(!form.checked());
+    }
+
+    #[test]
+    fn only_the_marked_letter_counts() {
+        let hotkey = |label| CheckBox::new(Rect::new(0, 0, 20, 1), label).hotkey();
+        assert_eq!(hotkey("Match ~c~ase"), Some('C'));
+        assert_eq!(hotkey("Gr~ö~ße"), Some('Ö'));
+        for label in ["Match case", "", "~", "~~"] {
+            assert_eq!(hotkey(label), None, "{label:?}");
+        }
+        let mut plain = CheckBox::new(Rect::new(0, 0, 20, 1), "x");
+        for mut event in [Event::keyboard(KB_ALT_X), Event::text('x')] {
+            plain.handle_event(&mut event);
+            assert_eq!(event.what, EventType::Keyboard);
+        }
+        assert!(!plain.is_checked());
+    }
+
+    /// `Box` and `Shared` hand on that the view wants the focus.
+    #[test]
+    fn a_shared_radio_button_is_selected_by_its_letter() {
+        use crate::views::shared::Shared;
+        use std::{cell::RefCell, rc::Rc};
+        let mut form = form();
+        let button = RadioButton::new(Rect::new(1, 6, 20, 7), "~X~", 1);
+        let shared = Rc::new(RefCell::new(button));
+        form.dialog.add(Box::new(Shared::new(Rc::clone(&shared))));
+        form.press(Event::keyboard(KB_ALT_X));
+        assert!(shared.borrow().is_selected());
+        assert!(shared.borrow().is_focused());
+        assert_eq!(form.radios(), (false, false));
+    }
 
     #[test]
     fn test_cluster_state_creation() {

@@ -26,7 +26,7 @@ use super::cluster::{Cluster, ClusterState};
 use super::view::{View, ViewCore};
 use crate::core::event::Event;
 use crate::core::geometry::Rect;
-use crate::core::state::State;
+use crate::core::state::{Options, State};
 use crate::terminal::Terminal;
 
 /// `RadioButton` - A mutually exclusive selection control with a label
@@ -49,6 +49,7 @@ impl RadioButton {
             core: ViewCore {
                 bounds,
                 state: State::empty(),
+                options: Options::POST_PROCESS, // The `~` letter works without the focus
                 palette_chain: None,
                 ..ViewCore::default()
             },
@@ -112,6 +113,10 @@ impl View for RadioButton {
     }
 
     fn can_focus(&self) -> bool {
+        true
+    }
+
+    fn focus_on_hotkey(&self) -> bool {
         true
     }
 
