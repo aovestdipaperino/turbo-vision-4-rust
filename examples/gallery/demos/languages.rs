@@ -1,5 +1,5 @@
 //! Text in the user's language, with Project Fluent. Turbo Vision's own
-//! buttons and dialogs come in English, Spanish and Catalan; the
+//! buttons and dialogs come in English, Spanish, Catalan and German; the
 //! application adds its messages as Fluent text and looks them up by id.
 //! Pick a language, then Ask or Open: the dialog's title, buttons and
 //! labels follow. A language without a translation falls back to English.
@@ -27,8 +27,9 @@ use turbo_vision::views::msgbox::{confirmation_box_yes_no, message_box_ok};
 const ENGLISH: CommandId = CM_USER + 100;
 const SPANISH: CommandId = CM_USER + 101;
 const CATALAN: CommandId = CM_USER + 102;
-const ASK: CommandId = CM_USER + 103;
-const OPEN: CommandId = CM_USER + 104;
+const GERMAN: CommandId = CM_USER + 103;
+const ASK: CommandId = CM_USER + 104;
+const OPEN: CommandId = CM_USER + 105;
 
 /// The demo's own messages; the dialogs' buttons are built in.
 const MESSAGES: &[(&str, &str)] = &[
@@ -43,6 +44,10 @@ const MESSAGES: &[(&str, &str)] = &[
     (
         "ca",
         "demo-now = Idioma: { $locale }\ndemo-question = Voleu mantenir aquest idioma?",
+    ),
+    (
+        "de",
+        "demo-now = Sprache: { $locale }\ndemo-question = Diese Sprache behalten?",
     ),
 ];
 
@@ -69,9 +74,15 @@ pub fn build(panel: &mut Panel) {
         CATALAN,
         false,
     ));
-    panel.add(Button::new(Rect::new(0, 3, 13, 5), "~A~sk", ASK, false));
     panel.add(Button::new(
-        Rect::new(15, 3, 28, 5),
+        Rect::new(0, 3, 13, 5),
+        "~D~eutsch",
+        GERMAN,
+        false,
+    ));
+    panel.add(Button::new(Rect::new(15, 3, 28, 5), "~A~sk", ASK, false));
+    panel.add(Button::new(
+        Rect::new(30, 3, 43, 5),
         "~O~pen...",
         OPEN,
         false,
@@ -83,6 +94,7 @@ pub fn handle(app: &mut Application, command: CommandId) -> bool {
         ENGLISH => "en",
         SPANISH => "es",
         CATALAN => "ca",
+        GERMAN => "de",
         ASK => {
             confirmation_box_yes_no(app, &tr!("demo-question"));
             return true;

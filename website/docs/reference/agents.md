@@ -662,10 +662,10 @@ fn main() -> turbo_vision::core::error::Result<()> {
   group in the same change; the test fails until you do.
 - `add_translations` can also replace a built-in message, for example
   `button-ok = ~A~ccept`. The ids are in `locales/en/turbo-vision.ftl`.
-- A language the crate does not ship (German, say) still works: your
+- A language the crate does not ship (Latin, say) still works: your
   messages are in it and the built-in dialogs fall back to English. To have
-  those in German too, translate a copy of `locales/en/turbo-vision.ftl` and
-  add it with `app.add_translations("de", ..)`, next to your own messages.
+  those in Latin too, translate a copy of `locales/en/turbo-vision.ftl` and
+  add it with `app.add_translations("la", ..)`, next to your own messages.
 - `cargo run --example i18n` shows the language switching while the program
   runs. The whole story, including adding a language to the crate, is in
   [Chapter 19](guide/chapter-19.md) of the user guide.
@@ -780,7 +780,7 @@ fn enter_presses_ok() {
   `terminal.read_cell(x, y)`.
 - **Text the user sees goes through `i18n::tr`.** Give it an id in
   `locales/en/turbo-vision.ftl`, add the same id to every other locale file
-  (`es`, `ca`), and add it to the hot-key groups in `src/i18n/mod.rs` when it
+  (`es`, `ca`, `de`), and add it to the hot-key groups in `src/i18n/mod.rs` when it
   has a `~` letter in a dialog. The tests there run `check_translation` and
   `check_hot_key_groups` (`src/i18n/check.rs`) on every built-in locale: the
   English ids exactly, known placeholders, well-marked hot keys, no
