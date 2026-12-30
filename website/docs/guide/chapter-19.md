@@ -32,7 +32,7 @@ The text on a Turbo Vision screen has two owners:
   box titles, the Find and Replace boxes, the file and change-directory
   dialogs, the colour dialog, the editors' "Untitled" and "Save changes?",
   and the help and history windows. The crate ships these in English,
-  Spanish (`es`), Catalan (`ca`) and German (`de`), in
+  Spanish (`es`), Catalan (`ca`), German (`de`) and Italian (`it`), in
   `locales/<locale>/turbo-vision.ftl`.
   You get them for free.
 - **Your application's text.** This is your menus, status line, dialogs and

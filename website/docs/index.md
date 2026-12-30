@@ -19,11 +19,9 @@ validators, editors and palettes, drawn in a terminal, on a desktop that still l
 </div>
 
 <div class="tv-hero__box">
-<img class="tv-box" src="assets/box-4-2.jpg"
-     srcset="assets/box-4-2.jpg 900w, assets/box-4-2@2x.jpg 1122w"
-     sizes="(max-width: 76em) 20rem, 24rem"
+<img class="tv-box" src="assets/box.svg"
      width="740" height="925" loading="eager" decoding="async"
-     alt="A shrink-wrapped 1990s software box reading Turbo Vision, Text-Mode UI Framework, version 4.2, with 42 examples, MIT licensed, on crates.io, a screenshot of a Calendar, a Puzzle, a Calculator and an ASCII table with an About dialog on top, and a yellow starburst sticker reading Now For Rust">
+     alt="A shrink-wrapped 1990s software box reading Turbo Vision, Text-Mode UI Framework, with 42 examples, MIT licensed, on crates.io, a screenshot of a Calendar, a Puzzle, a Calculator and an ASCII table with an About dialog on top, and a yellow starburst sticker reading Now For Rust">
 </div>
 
 </div>
@@ -68,7 +66,7 @@ know most of this library.
 -   :material-translate: **Translations**
 
     Every string the library shows is a Project Fluent message, shipped in English, Spanish,
-    Catalan and German. Your application adds its own messages and languages, switches language while it
+    Catalan, German and Italian. Your application adds its own messages and languages, switches language while it
     runs, and tests its translation files. Dialogs size themselves to the translated text.
     See [Chapter 19](guide/chapter-19.md). Contributed by [Antoni Aloy](https://github.com/aaloy).
 

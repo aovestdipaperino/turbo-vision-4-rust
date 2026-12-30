@@ -1,6 +1,6 @@
 //! Text in the user's language, with Project Fluent. Turbo Vision's own
-//! buttons and dialogs come in English, Spanish, Catalan and German; the
-//! application adds its messages as Fluent text and looks them up by id.
+//! buttons and dialogs come in English, Spanish, Catalan, German and Italian;
+//! the application adds its messages as Fluent text and looks them up by id.
 //! Pick a language, then Ask or Open: the dialog's title, buttons and
 //! labels follow. A language without a translation falls back to English.
 //!
@@ -28,8 +28,9 @@ const ENGLISH: CommandId = CM_USER + 100;
 const SPANISH: CommandId = CM_USER + 101;
 const CATALAN: CommandId = CM_USER + 102;
 const GERMAN: CommandId = CM_USER + 103;
-const ASK: CommandId = CM_USER + 104;
-const OPEN: CommandId = CM_USER + 105;
+const ITALIAN: CommandId = CM_USER + 104;
+const ASK: CommandId = CM_USER + 105;
+const OPEN: CommandId = CM_USER + 106;
 
 /// The demo's own messages; the dialogs' buttons are built in.
 const MESSAGES: &[(&str, &str)] = &[
@@ -49,6 +50,10 @@ const MESSAGES: &[(&str, &str)] = &[
         "de",
         "demo-now = Sprache: { $locale }\ndemo-question = Diese Sprache behalten?",
     ),
+    (
+        "it",
+        "demo-now = Lingua: { $locale }\ndemo-question = Mantenere questa lingua?",
+    ),
 ];
 
 pub fn build(panel: &mut Panel) {
@@ -57,30 +62,36 @@ pub fn build(panel: &mut Panel) {
     }
     // Each language is named in itself, so it can be found from any other.
     panel.add(Button::new(
-        Rect::new(0, 0, 13, 2),
+        Rect::new(0, 0, 11, 2),
         "~E~nglish",
         ENGLISH,
         true,
     ));
     panel.add(Button::new(
-        Rect::new(15, 0, 28, 2),
+        Rect::new(12, 0, 23, 2),
         "E~s~pañol",
         SPANISH,
         false,
     ));
     panel.add(Button::new(
-        Rect::new(30, 0, 43, 2),
+        Rect::new(24, 0, 35, 2),
         "~C~atalà",
         CATALAN,
         false,
     ));
     panel.add(Button::new(
-        Rect::new(0, 3, 13, 5),
+        Rect::new(36, 0, 47, 2),
         "~D~eutsch",
         GERMAN,
         false,
     ));
-    panel.add(Button::new(Rect::new(15, 3, 28, 5), "~A~sk", ASK, false));
+    panel.add(Button::new(
+        Rect::new(0, 3, 12, 5),
+        "~I~taliano",
+        ITALIAN,
+        false,
+    ));
+    panel.add(Button::new(Rect::new(18, 3, 29, 5), "~A~sk", ASK, false));
     panel.add(Button::new(
         Rect::new(30, 3, 43, 5),
         "~O~pen...",
@@ -95,6 +106,7 @@ pub fn handle(app: &mut Application, command: CommandId) -> bool {
         SPANISH => "es",
         CATALAN => "ca",
         GERMAN => "de",
+        ITALIAN => "it",
         ASK => {
             confirmation_box_yes_no(app, &tr!("demo-question"));
             return true;

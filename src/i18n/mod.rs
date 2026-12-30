@@ -12,8 +12,8 @@
 //! [`tr`] (or the [`tr!`](crate::tr) macro, for arguments) looks the id up in
 //! the current locale, then in the locales it falls back to, and last in
 //! English. Turbo Vision ships its own messages in English, Spanish (`es`),
-//! Catalan (`ca`) and German (`de`); [`add_translations`] adds your application's, for any
-//! language, and may also replace a built-in one.
+//! Catalan (`ca`), German (`de`) and Italian (`it`); [`add_translations`] adds
+//! your application's, for any language, and may also replace a built-in one.
 //!
 //! The locale starts as English. An application chooses it once, before it
 //! builds its menus and dialogs: [`set_locale_from_env`] takes the user's
@@ -80,10 +80,12 @@ const BUILT_IN: &[(&str, &str)] = &[
     ("es", include_str!("../../locales/es/turbo-vision.ftl")),
     ("ca", include_str!("../../locales/ca/turbo-vision.ftl")),
     ("de", include_str!("../../locales/de/turbo-vision.ftl")),
+    ("it", include_str!("../../locales/it/turbo-vision.ftl")),
 ];
 
 /// The Fluent source of Turbo Vision's own messages in `locale` (`"en"`,
-/// `"es"`, `"ca"`, `"de"`), or `None` for a language the crate does not ship.
+/// `"es"`, `"ca"`, `"de"`, `"it"`), or `None` for a language the crate does not
+/// ship.
 ///
 /// An application that ships its own translation of these messages checks
 /// it against the English of the crate version it is built with, so a
@@ -552,6 +554,8 @@ mod tests {
         assert_eq!(tr("button-cancel"), "~C~ancel·la");
         assert_eq!(set_locale("de_AT.UTF-8"), "de");
         assert_eq!(tr("button-cancel"), "~A~bbruch");
+        assert_eq!(set_locale("it_IT.UTF-8"), "it");
+        assert_eq!(tr("button-cancel"), "~A~nnulla");
         assert_eq!(set_locale("ja"), "en");
         assert_eq!(tr("button-cancel"), "~C~ancel");
     }

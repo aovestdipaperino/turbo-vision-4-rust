@@ -25,7 +25,8 @@ its menus.
 
 ![The same program in a light theme, with a menu of checked options open](assets/captures/true_color_paper.png)
 
-German joins English, Spanish and Catalan as a built-in language.
+German joins English, Spanish and Catalan as a built-in language. As a minor improvement, 4.4.1 adds
+Italian.
 
 Letters now do what their highlight promises. A letter typed in an open menu runs its item, and the
 marked letter of a check box or radio button works from anywhere in the dialog, with Alt or alone

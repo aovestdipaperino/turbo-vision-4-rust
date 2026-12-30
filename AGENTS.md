@@ -780,7 +780,7 @@ fn enter_presses_ok() {
   `terminal.read_cell(x, y)`.
 - **Text the user sees goes through `i18n::tr`.** Give it an id in
   `locales/en/turbo-vision.ftl`, add the same id to every other locale file
-  (`es`, `ca`, `de`), and add it to the hot-key groups in `src/i18n/mod.rs` when it
+  (`es`, `ca`, `de`, `it`), and add it to the hot-key groups in `src/i18n/mod.rs` when it
   has a `~` letter in a dialog. The tests there run `check_translation` and
   `check_hot_key_groups` (`src/i18n/check.rs`) on every built-in locale: the
   English ids exactly, known placeholders, well-marked hot keys, no

@@ -496,7 +496,7 @@ Screenshot rendering: turn the terminal cell buffer into a PNG image.
 
 The text Turbo Vision and the application show, in the user's language, with
 Project Fluent. The crate's messages live in `locales/<locale>/turbo-vision.ftl`
-(`en`, `es`, `ca`, `de`), embedded in the binary. The catalogue is per thread and
+(`en`, `es`, `ca`, `de`, `it`), embedded in the binary. The catalogue is per thread and
 starts in English. With the feature off, messages are read as plain text with
 `{ $name }` placeholders, and Fluent selectors are not available.
 

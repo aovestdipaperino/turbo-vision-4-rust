@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.4.1] - 2026-12-30
+
+### Added
+- **Italian** (`it`) is a built-in language: the buttons, message boxes, dialogs
+  and help windows follow `set_locale("it")` and `LANG=it_IT.UTF-8`. The gallery's
+  Languages demo has a button for it.
+
 ## [4.4.0] - 2026-12-30
 
 Thanks to [@ttanner](https://github.com/ttanner), who contributed the changes in

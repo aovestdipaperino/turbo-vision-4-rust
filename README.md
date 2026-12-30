@@ -25,12 +25,12 @@ A Rust implementation of the classic Borland Turbo Vision text user interface fr
 Full documentation, user guide, tutorials and a side-by-side comparison with the original
 C++ application model live at **[tv.enzolombardi.net](https://tv.enzolombardi.net/)**.
 
-**Version 4.4.0 - PRODUCTION READY** ✅
+**Version 4.4.1 - PRODUCTION READY** ✅
 
 New in 4.4: themes in true colors, a color of your own for shadows, windows that reach the edge of
 the desktop, built-in German, letters that work in open menus, check boxes, radio buttons and the
 file list, and a run of window and mouse fixes, contributed by
-[Thomas Tanner](https://github.com/ttanner). See [What's new](https://tv.enzolombardi.net/whats-new/).
+[Thomas Tanner](https://github.com/ttanner). 4.4.1 adds Italian. See [What's new](https://tv.enzolombardi.net/whats-new/).
 
 New in 4.3: labels, lists, menu boxes, the input box and modal dialogs draw and behave as
 Borland's Turbo Vision 2.0 by default (labels light with their focused field, lists keep their
