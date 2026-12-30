@@ -5,6 +5,43 @@ in prose, newest first. If you are moving a project onto 4.0.0, work through
 [the 4.0 upgrade guide](reference/upgrading-4.0.md) instead: it is the same ground as an ordered
 checklist. Moving from 3.0.0 instead uses [the 3.0 upgrade guide](reference/upgrading.md).
 
+## 4.4.0 &mdash; December 2026
+
+This release is the work of [Thomas Tanner](https://github.com/ttanner), who sent fifteen pull
+requests with the features and fixes below. Thank you, Thomas.
+
+Themes are no longer limited to 16 colors. `Application::set_colors` gives the entries of the
+application palette as full attributes, true colors included, and every view follows without a
+change of its own. `view::set_shadow_attr` sets the color of what lies under a shadow, for dark
+themes in which a darkened cell hardly shows.
+
+![A dark theme in true colors: a dialog of controls and a window in the corner of the desktop](assets/captures/true_color_night.png)
+
+A window normally stops where its shadow would leave the desktop. After
+`state::set_shadow_in_limits(false)` it may touch the edge, as in Borland's library.
+`Terminal::set_redraw_after_pause` repairs a screen that the terminal cleared by itself, as Cmd+K
+does on macOS, at the next key press. `cargo run --example true_color` switches all of these from
+its menus.
+
+![The same program in a light theme, with a menu of checked options open](assets/captures/true_color_paper.png)
+
+German joins English, Spanish and Catalan as a built-in language.
+
+Letters now do what their highlight promises. A letter typed in an open menu runs its item, and the
+marked letter of a check box or radio button works from anywhere in the dialog, with Alt or alone
+when no field wants it. In the list of a file dialog a letter goes to the next file that begins with
+it.
+
+**Fixes worth knowing about.** A window dragged past the edge of the terminal no longer sticks to the
+mouse when the button was released outside. Scroll bars on a window's frame and the text of a help
+window follow a mouse resize and a zoom, a long title no longer covers the zoom icon, and a view
+narrower than its shadow no longer panics.
+
+**Worth checking when you upgrade.** The new settings are off until you call them. Apart from the
+letters above, two behaviours changed. `MenuViewer::handle_menu_event` returns `false` for a letter, and leaves Enter in the event,
+where it returned `true` before; that matters only to your own `MenuViewer`s. While a menu is open,
+the windows below it no longer receive keys.
+
 ## 4.3.0 &mdash; December 2026
 
 This release brings the defaults closer to Borland's Turbo Vision 2.0, so a program ported from

@@ -51,6 +51,7 @@ own header comment.
 | `window_resize.rs` | Dragging and resizing several windows, and right-aligned menu shortcuts | `cargo run --example window_resize` |
 | `test_window_overlap.rs` | Non-modal windows coming to the front, and modal dialogs blocking them | `cargo run --example test_window_overlap` |
 | `palette_themes.rs` | App-level palette themes: Default, Dark, High-Contrast, Solarized | `cargo run --example palette_themes` |
+| `true_color.rs` | True-color themes, the color of shadows, windows to the edge of the desktop, redraw after a pause | `cargo run --example true_color` |
 | `wrong_owner.rs` | Wrong palette: a Button with an incorrect `owner_type` in a Window | `cargo run --example wrong_owner` |
 | `suspend_resume.rs` | Suspending and resuming the terminal | `cargo run --example suspend_resume` |
 

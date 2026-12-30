@@ -7,8 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.4.0] - 2026-12-30
+
 Thanks to [@ttanner](https://github.com/ttanner), who contributed the changes in
-this section (#135 to #149).
+#135 to #149.
 
 ### Added
 - **German** (`de`) is a built-in language: the buttons, message boxes, dialogs
@@ -31,6 +33,8 @@ this section (#135 to #149).
   view when it answers a key that the focused view had no use for. `CheckBox`,
   `RadioButton`, `CheckBoxes` and `RadioButtons` return `true`.
 - `Cluster::hotkey` and `Cluster::is_hotkey`, for the `~` letter of a label.
+- `cargo run --example true_color`: two themes in true colors, and the shadow
+  color, windows to the edge and redraw after a pause, switched from menus.
 
 ### Fixed
 - Drawing the shadow of a view narrower than the shadow itself (two columns on

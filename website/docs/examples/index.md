@@ -72,12 +72,15 @@ cargo build --examples           # build all 39
 ### Colour and text
 
 - **`palette_themes`** &mdash; replacing the application palette at runtime.
+- **`true_color`** &mdash; two themes in true colors, a color for shadows, windows that reach the edge of the desktop, and a redraw after a pause, all switched from menus.
 - **`text_styling`** &mdash; a table of every text style the terminal layer can emit.
 
 Real images in the terminal through the Kitty graphics protocol, and ANSI-art backgrounds, moved to
 [tv-extensions](https://github.com/aovestdipaperino/tv-extensions)' `examples/` (feature `graphics`).
 
 ![The palette themes demo after switching to the Solarized theme, every control recoloured](../assets/captures/palette_themes.png)
+
+![The true color demo in its light Paper theme, with the Options menu open](../assets/captures/true_color_paper.png)
 
 ### Terminal and plumbing
 

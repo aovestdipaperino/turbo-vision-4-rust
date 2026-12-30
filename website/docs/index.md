@@ -133,6 +133,10 @@ fn main() -> turbo_vision::core::error::Result<()> {
 
 ![A biorhythm chart drawn in coloured text cells](assets/captures/biorhythm.png)
 
+![A dark theme in true colors: a dialog of controls and a window in the corner of the desktop](assets/captures/true_color_night.png)
+
+![The same program in a light theme, with a menu of checked options open](assets/captures/true_color_paper.png)
+
 </div>
 
 ## Credits
@@ -142,3 +146,6 @@ Built by Enzo Lombardi, from Borland's original Turbo Vision 2.0 and the
 
 Translations, in 4.2, are the work of [Antoni Aloy](https://github.com/aaloy), who also gave `Table` cell formats and fixed
 a long run of bugs with accented text and message boxes. Thank you.
+
+True-color themes, German and most of the fixes in 4.4 are the work of
+[Thomas Tanner](https://github.com/ttanner). Thank you.
