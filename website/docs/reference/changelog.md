@@ -32,6 +32,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and returns `false`. Matches Borland: `TMenuView::execute`.
 - While a menu of the bar is open, keys it does not use no longer reach the
   window below it.
+- The Open and Cancel buttons of a `FileDialog` have room for a long label: from
+  eight letters on, the label covered the shadow at the right edge.
 
 ## [4.3.0] - 2026-12-05
 
