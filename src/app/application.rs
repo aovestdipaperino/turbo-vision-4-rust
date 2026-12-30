@@ -974,10 +974,14 @@ impl Application {
             }
         }
 
-        // Desktop/windows
-        Self::dispatch_child(&mut self.desktop, event);
-        if event.what == EventType::Nothing {
-            return;
+        // Desktop/windows. While a menu is open they get no keys (Borland:
+        // TMenuView::execute is modal).
+        let menu_has_keys = event.what == EventType::Keyboard && self.menu_is_open();
+        if !menu_has_keys {
+            Self::dispatch_child(&mut self.desktop, event);
+            if event.what == EventType::Nothing {
+                return;
+            }
         }
 
         // Status line
@@ -1003,7 +1007,7 @@ impl Application {
         // view that uses one (TabbedPane's F6) keeps it; the command then goes
         // round again the way the status line's putEvent would send it, and
         // reaches the caller's handler if no window takes it.
-        if event.what == EventType::Keyboard {
+        if event.what == EventType::Keyboard && !menu_has_keys {
             if let Some(command) = default_window_command(event) {
                 *event = Event::command(command);
                 self.handle_event(event);
@@ -2875,6 +2879,70 @@ mod window_key_tests {
                 .contains(State::ACTIVE),
             "and stays selected"
         );
+    }
+
+    /// Counts the keys that reach a window.
+    struct KeyCounter(crate::views::view::ViewCore, Rc<std::cell::Cell<u32>>);
+
+    impl View for KeyCounter {
+        fn core(&self) -> &crate::views::view::ViewCore {
+            &self.0
+        }
+        fn core_mut(&mut self) -> &mut crate::views::view::ViewCore {
+            &mut self.0
+        }
+        fn can_focus(&self) -> bool {
+            true
+        }
+        fn draw(&mut self, _: &mut Terminal) {}
+        fn handle_event(&mut self, event: &mut Event) {
+            if event.what == EventType::Keyboard {
+                self.1.set(self.1.get() + 1);
+            }
+        }
+        fn get_palette(&self) -> Option<crate::core::palette::Palette> {
+            None
+        }
+        fn as_any(&self) -> &dyn std::any::Any {
+            self
+        }
+        fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
+            self
+        }
+    }
+
+    #[test]
+    fn an_open_menu_keeps_keys_from_the_window_below() {
+        use crate::core::event::{KB_ESC, KB_F10, KB_PGDN};
+        use crate::core::menu_data::MenuBuilder;
+        use crate::views::menu_bar::SubMenu;
+
+        let mut app = Application::with_terminal(crate::test_util::test_terminal(80, 25));
+        let mut bar = MenuBar::new(Rect::new(0, 0, 80, 1));
+        bar.add_submenu(SubMenu::new(
+            "~F~ile",
+            MenuBuilder::new().item("~O~pen", 537).build(),
+        ));
+        app.set_menu_bar(bar);
+        let keys = Rc::new(std::cell::Cell::new(0));
+        let mut window = Window::new(Rect::new(0, 0, 40, 10), "W");
+        window.add(KeyCounter(
+            crate::views::view::ViewCore::new(Rect::new(0, 0, 38, 8)),
+            Rc::clone(&keys),
+        ));
+        window.set_initial_focus();
+        app.desktop.add(window);
+
+        app.handle_event(&mut Event::keyboard(KB_PGDN));
+        assert_eq!(keys.get(), 1, "the window has the keys");
+        app.handle_event(&mut Event::keyboard(KB_F10));
+        assert!(app.menu_is_open());
+        app.handle_event(&mut Event::keyboard(KB_PGDN));
+        app.handle_event(&mut Event::text('x'));
+        assert_eq!(keys.get(), 1, "the menu is open");
+        app.handle_event(&mut Event::keyboard(KB_ESC));
+        app.handle_event(&mut Event::text('x'));
+        assert_eq!(keys.get(), 2, "closed again");
     }
 }
 

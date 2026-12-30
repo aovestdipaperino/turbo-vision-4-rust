@@ -26,6 +26,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A window title too long for the frame is cut to the room between the close
   and the zoom icon. It was written over the zoom icon and the corner, and its
   window number was missing. Matches Borland: `TFrame::draw`.
+- A letter typed in an open menu runs its item, as Enter does on the
+  highlighted one; it only moved the highlight. This holds for `MenuBar` and
+  `MenuBox`; `MenuViewer::handle_menu_event` turns the letter into `KB_ENTER`
+  and returns `false`. Matches Borland: `TMenuView::execute`.
+- While a menu of the bar is open, keys it does not use no longer reach the
+  window below it.
 
 ## [4.3.0] - 2026-12-05
 
