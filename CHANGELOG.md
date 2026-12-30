@@ -15,6 +15,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   nearest of the 16 named ones, which gave stray colors in the shadow of a
   window over RGB content. RGB colors are now darkened as RGB; the 16 colors
   give what they gave before.
+- Views added with `Window::add_frame_child` that have grow bits follow the
+  window when its corner is dragged with the mouse and when it is zoomed or
+  restored. Until now they moved only with `set_bounds` and the keyboard
+  resize. Matches Borland: `TGroup::changeBounds`.
 
 ## [4.3.0] - 2026-12-05
 

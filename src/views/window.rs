@@ -835,13 +835,12 @@ pub trait WindowLike: GroupLike {
 
                 // Update bounds (maintaining position, changing size)
                 let a = self.bounds().a;
-                self.core_mut().bounds = Rect::new(
+                self.window_set_bounds(Rect::new(
                     a.x,
                     a.y,
                     a.x + final_width as i16,
                     a.y + final_height as i16,
-                );
-                self.window_mut().layout_frame_and_interior();
+                ));
 
                 event.clear(); // Mark event as handled
                 return;
@@ -953,27 +952,26 @@ pub trait WindowLike: GroupLike {
         let (_min, _max_size) = self.window_mut().size_limits();
         let current_size = Point::new(self.bounds().width(), self.bounds().height());
 
-        // If not at max size, zoom to max
-        if current_size.x != max_bounds.width() || current_size.y != max_bounds.height() {
-            // Save current bounds for restore
-            self.window_mut().zoom_rect = self.bounds();
+        // If not at max size, zoom to max, else restore the saved bounds
+        let new_bounds =
+            if current_size.x != max_bounds.width() || current_size.y != max_bounds.height() {
+                // Save current bounds for restore
+                self.window_mut().zoom_rect = self.bounds();
 
-            // Save previous bounds for redraw union
-            self.window_mut().prev_bounds = Some(self.bounds());
+                // Zoom to max size (typically desktop bounds)
+                max_bounds
+            } else {
+                self.window_mut().zoom_rect
+            };
 
-            // Zoom to max size (typically desktop bounds)
-            self.core_mut().bounds = max_bounds;
-        } else {
-            // Restore to saved bounds
-            self.window_mut().prev_bounds = Some(self.bounds());
-            self.core_mut().bounds = self.window_mut().zoom_rect;
-        }
+        // Save previous bounds for redraw union
+        self.window_mut().prev_bounds = Some(self.bounds());
 
-        // Update frame and interior. The frame works its own zoom glyph out
-        // from its size against the extent below, so nothing has to remember
-        // whether this call zoomed or restored.
+        // Update frame, interior and frame children. The frame works its own
+        // zoom glyph out from its size against the extent below, so nothing
+        // has to remember whether this call zoomed or restored.
         self.window_mut().frame.set_max_bounds(max_bounds);
-        self.window_mut().layout_frame_and_interior();
+        self.window_set_bounds(new_bounds);
     }
 
     /// Validate window before closing with given command
@@ -1536,6 +1534,34 @@ mod tests {
         assert_eq!(moved.b.x, 30, "and so does its right edge");
         assert_eq!(moved.a.y, 1, "the top edge is anchored, so it stays");
         assert_eq!(moved.b.y, 13, "the bottom edge grows with the window");
+    }
+
+    /// The same when the corner is dragged with the mouse, and when the window
+    /// is zoomed and restored.
+    #[test]
+    fn a_frame_child_follows_a_mouse_resize_and_a_zoom() {
+        use crate::core::state::Grow;
+        use crate::views::scrollbar::ScrollBar;
+
+        let mut window = Window::new(Rect::new(2, 1, 42, 11), "Test");
+        let mut bar = ScrollBar::new_vertical(Rect::new(39, 1, 40, 9));
+        bar.set_grow_mode(Grow::LO_X | Grow::HI_X | Grow::HI_Y);
+        let idx = window.add_frame_child(Box::new(bar));
+        let bar = |window: &mut Window| window.get_frame_child_mut(idx).unwrap().bounds();
+
+        window.handle_event(&mut mouse(EventType::MouseDown, 39, 9));
+        for (x, y) in [(29, 7), (24, 6), (34, 13)] {
+            window.handle_event(&mut mouse(EventType::MouseMove, x, y));
+            assert_eq!(window.bounds(), Rect::new(2, 1, x + 3, y + 2));
+            assert_eq!(bar(&mut window), Rect::new(x, 1, x + 1, y));
+        }
+        window.handle_event(&mut mouse(EventType::MouseUp, 34, 13));
+
+        window.zoom(Rect::new(0, 0, 80, 23));
+        assert_eq!(bar(&mut window), Rect::new(79, 1, 80, 22), "zoomed");
+        window.zoom(Rect::new(0, 0, 80, 23));
+        assert_eq!(window.bounds(), Rect::new(2, 1, 37, 15));
+        assert_eq!(bar(&mut window), Rect::new(34, 1, 35, 13), "restored");
     }
 
     /// A frame child with no grow bits keeps its place, which is what Borland
