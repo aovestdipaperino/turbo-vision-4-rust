@@ -23,6 +23,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   size. `set_bounds` and the keyboard move and resize shifted it by the
   position of the window on the screen, and a mouse resize or a zoom left it at
   its old size. Matches Borland: `THelpViewer` has `gfGrowHiX | gfGrowHiY`.
+- A window title too long for the frame is cut to the room between the close
+  and the zoom icon. It was written over the zoom icon and the corner, and its
+  window number was missing. Matches Borland: `TFrame::draw`.
 
 ## [4.3.0] - 2026-12-05
 

@@ -10,7 +10,7 @@ use crate::core::geometry::Rect;
 use crate::core::palette::Attr;
 use crate::core::state::State;
 use crate::terminal::Terminal;
-use unicode_width::UnicodeWidthStr;
+use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 pub struct Frame {
     core: ViewCore,
@@ -54,6 +54,19 @@ pub enum FramePaletteType {
     Dialog,       // Uses cpDialog palette (LightGreen close button)
     EditorWindow, // Uses cpBlueWindow palette (blue window)
     HelpWindow,   // Uses cpCyanWindow palette (cyan help window)
+}
+
+/// The first column of the title with its leading blank: right of the close icon.
+const TITLE_START: usize = 6;
+
+/// As much of `text` as fits into `width` columns.
+fn cut_to_width(text: &str, width: usize) -> &str {
+    let mut used = 0;
+    let end = text.char_indices().find(|&(_, ch)| {
+        used += ch.width().unwrap_or(0);
+        used > width
+    });
+    end.map_or(text, |(at, _)| &text[..at])
 }
 
 impl Frame {
@@ -291,27 +304,33 @@ impl View for Frame {
             buf.put_char(at + 2, ']', frame_attr);
         }
 
-        // Add title after close button
-        // Centered title, clamped clear of the close icon (left) and the
-        // zoom/number area (right) — matches Borland TFrame::draw:
-        // i = (width - l) >> 1 with l capped at width - 10
-        let title_display_width = self.title.width().min(width.saturating_sub(10));
-        if !self.title.is_empty() && width > title_display_width + 8 {
-            let text = format!(" {} ", self.title);
-            let start = ((width - title_display_width) / 2).max(6);
+        // Centered title, cut to the room between the close icon (left) and
+        // the zoom icon (right). Matches Borland TFrame::draw: i = (width - l)
+        // >> 1, with l capped at width - 10. `room` leaves out the blank on
+        // each side of the title.
+        let title_end = self
+            .zoom_icon_x()
+            .map_or(width.saturating_sub(1), |x| x as usize);
+        let room = title_end.saturating_sub(TITLE_START + 2);
+        // Window number right of the title (Borland: TFrame::draw shows
+        // TWindow::number when 1..=9 so Alt+digit selection is visible). It
+        // takes two columns, three where there is room, and gives way to the
+        // title in a very narrow window.
+        let number = self
+            .number
+            .filter(|n| (1..=9).contains(n) && room >= 2 + self.title.width().min(4));
+        let title_room = room - if number.is_some() { 2 } else { 0 };
+        let title = cut_to_width(&self.title, title_room.min(width.saturating_sub(10)));
+        if !title.is_empty() {
+            let text = match number {
+                Some(number) if title.width() + 3 <= room => format!(" {title}  {number} "),
+                Some(number) => format!(" {title} {number} "),
+                None => format!(" {title} "),
+            };
+            let start = (width.saturating_sub(title.width()) / 2)
+                .min(title_end.saturating_sub(text.width()))
+                .max(TITLE_START);
             buf.move_str(start, &text, title_attr);
-
-            // Window number right of the title (Borland: TFrame::draw shows
-            // TWindow::number when 1..=9 so Alt+digit selection is visible)
-            if let Some(number) = self.number {
-                if (1..=9).contains(&number) && width > title_display_width + 12 {
-                    buf.move_str(
-                        start + title_display_width + 2,
-                        &format!(" {number} "),
-                        title_attr,
-                    );
-                }
-            }
         }
         write_line_to_terminal(terminal, 0, 0, &buf);
 
@@ -890,5 +909,70 @@ mod tests {
             .build();
         w.draw(&mut terminal);
         assert_eq!(terminal.read_cell(3, 0).unwrap().ch, '═');
+    }
+
+    fn top_row(frame: &mut Frame) -> Vec<char> {
+        let width = frame.bounds().width();
+        let mut terminal = crate::test_util::test_terminal(width as u16 + 2, 6);
+        terminal.draw_view(frame);
+        (0..width)
+            .map(|x| terminal.read_cell(x, 0).unwrap().ch)
+            .collect()
+    }
+
+    /// A title longer than the frame is cut before the zoom icon and the
+    /// corner, with its number, at every width.
+    #[test]
+    fn a_long_title_leaves_icons_and_corner_alone() {
+        const TITLE: &str = "A title that is longer than any of these frames is wide";
+        for width in 12..50 {
+            for resizable in [false, true] {
+                for number in [None, Some(7)] {
+                    let mut frame = Frame::new(Rect::new(0, 0, width, 5), "", resizable);
+                    let plain = top_row(&mut frame);
+                    frame.set_title(TITLE);
+                    frame.set_number(number);
+                    let row = top_row(&mut frame);
+                    let text: String = row.iter().collect();
+                    let end = frame.zoom_icon_x().unwrap_or(width - 1) as usize;
+                    assert_eq!(row[..6], plain[..6], "{width}: {text}");
+                    assert_eq!(row[end..], plain[end..], "{width}: {text}");
+                    if width >= 24 {
+                        let shown: String = TITLE.chars().take(8).collect();
+                        assert!(text.contains(&shown), "{width}: {text}");
+                        assert_eq!(text.contains(" 7 "), number.is_some(), "{text}");
+                    }
+                }
+            }
+        }
+    }
+
+    /// As in the original, 25 columns show ten letters, the number and the icon.
+    #[test]
+    fn a_narrow_frame_shows_title_and_number_close_together() {
+        let mut frame = Frame::new(Rect::new(0, 0, 25, 5), "Categories", true);
+        frame.set_number(Some(1));
+        let text: String = top_row(&mut frame).into_iter().collect();
+        assert_eq!(text, "╔═[■]═ Categories 1 [▲]═╗");
+    }
+
+    /// An emoji with a variation selector is wider than its characters.
+    #[test]
+    fn a_title_of_emoji_does_not_panic() {
+        for width in 0..40 {
+            let title = "\u{2601}\u{FE0F}".repeat(20);
+            let mut frame = Frame::new(Rect::new(0, 0, width, 5), &title, true);
+            frame.set_number(Some(1));
+            let mut terminal = crate::test_util::test_terminal(50, 6);
+            terminal.draw_view(&mut frame);
+        }
+    }
+
+    #[test]
+    fn a_title_that_fits_is_centered_and_whole() {
+        let mut frame = zoomable_frame();
+        frame.set_number(Some(3));
+        let text: String = top_row(&mut frame).into_iter().collect();
+        assert_eq!(text, "╔═[■]════════════ Title  3 ════════[▲]═╗");
     }
 }
