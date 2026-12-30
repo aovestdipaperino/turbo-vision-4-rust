@@ -145,6 +145,17 @@ impl CrosstermBackend {
             MouseEventKind::ScrollDown => {
                 return Some(Event::mouse(EventType::MouseWheelDown, pos, 0, false));
             }
+            // A terminal does not report a button released outside its window.
+            // The first motion without a button says that it is up, so it
+            // becomes the release that is missing, at the last place the drag
+            // was seen. Otherwise a window being dragged would go on
+            // following the mouse.
+            MouseEventKind::Moved if self.last_mouse_buttons != 0 => {
+                self.last_mouse_buttons = 0;
+                let mut ev = Event::mouse(EventType::MouseUp, self.last_mouse_pos, 0, false);
+                ev.key_modifiers = mouse.modifiers;
+                return Some(ev);
+            }
             _ => {}
         }
 
@@ -157,8 +168,7 @@ impl CrosstermBackend {
                 | MouseEventKind::Drag(MouseButton::Right) => MB_RIGHT_BUTTON,
                 MouseEventKind::Down(MouseButton::Middle)
                 | MouseEventKind::Drag(MouseButton::Middle) => MB_MIDDLE_BUTTON,
-                MouseEventKind::Up(_) => 0,
-                MouseEventKind::Moved => self.last_mouse_buttons,
+                MouseEventKind::Up(_) | MouseEventKind::Moved => 0,
                 _ => return None,
             };
 
@@ -341,7 +351,50 @@ impl Default for CrosstermBackend {
 
 #[cfg(test)]
 mod tests {
-    use super::MOUSE_OFF;
+    use super::*;
+
+    /// A button released outside the terminal's window is never reported: the
+    /// next thing heard of the mouse is a motion without a button. It ends the
+    /// drag where the drag was last seen, once.
+    #[test]
+    fn a_motion_without_a_button_stands_for_a_release_that_was_not_reported() {
+        let mut backend = CrosstermBackend::new().expect("a backend");
+        let mut send = |kind, column, row| {
+            let modifiers = event::KeyModifiers::NONE;
+            let mouse = event::MouseEvent {
+                kind,
+                column,
+                row,
+                modifiers,
+            };
+            let ev = backend.convert_mouse_event(mouse).expect("an event");
+            (ev.what, ev.mouse.pos, ev.mouse.buttons)
+        };
+        let left = MouseButton::Left;
+        let at = Point::new;
+
+        send(MouseEventKind::Down(left), 10, 5);
+        assert_eq!(
+            send(MouseEventKind::Drag(left), 79, 5),
+            (EventType::MouseMove, at(79, 5), MB_LEFT_BUTTON)
+        );
+        assert_eq!(
+            send(MouseEventKind::Moved, 60, 8),
+            (EventType::MouseUp, at(79, 5), 0)
+        );
+        assert_eq!(
+            send(MouseEventKind::Moved, 50, 9),
+            (EventType::MouseMove, at(50, 9), 0)
+        );
+
+        // A release that is reported stays the only one.
+        send(MouseEventKind::Down(left), 10, 5);
+        send(MouseEventKind::Up(left), 10, 5);
+        assert_eq!(
+            send(MouseEventKind::Moved, 11, 5),
+            (EventType::MouseMove, at(11, 5), 0)
+        );
+    }
 
     /// Every mouse mode this backend can enable must have a matching reset
     /// here, or the shell inherits a terminal that keeps reporting (issue #109).

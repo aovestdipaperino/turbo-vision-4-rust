@@ -56,6 +56,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `Terminal::set_redraw_after_pause` sends the whole screen at the first key or
   mouse press after a pause, which repairs a screen the terminal cleared by
   itself (Cmd+K on macOS). Off by default.
+- `CrosstermBackend`: a window dragged or resized past the edge of the terminal
+  no longer follows the mouse when it comes back with the button released. A
+  terminal does not report a release outside its window, and the backend passed
+  the motions after it on with the button still held. The first motion without
+  a button is now the missing `MouseUp`, and later ones carry no button.
 
 ## [4.3.0] - 2026-12-05
 
