@@ -20,7 +20,7 @@ fn set_px(mask: &mut GlyphMask, x: usize, y: usize) {
 }
 
 /// Fill a rectangular pixel region `[x0, x1) x [y0, y1)`.
-fn fill_rect(mask: &mut GlyphMask, x0: usize, y0: usize, x1: usize, y1: usize) {
+pub(super) fn fill_rect(mask: &mut GlyphMask, x0: usize, y0: usize, x1: usize, y1: usize) {
     for y in y0..y1 {
         for x in x0..x1 {
             set_px(mask, x, y);

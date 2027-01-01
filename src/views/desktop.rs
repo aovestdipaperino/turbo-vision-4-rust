@@ -944,3 +944,65 @@ mod tests {
         }
     }
 }
+
+#[cfg(kani)]
+mod verification {
+    use super::*;
+
+    #[kani::proof]
+    fn proof_divider_loc_endpoints_and_monotonicity() {
+        let lo: i16 = kani::any();
+        let hi: i16 = kani::any();
+        kani::assume(lo <= hi && hi.checked_sub(lo).is_some());
+
+        let num_choices: [usize; 6] = [1, 2, 3, 4, 5, 8];
+        let ni: usize = kani::any();
+        kani::assume(ni < num_choices.len());
+        let num = num_choices[ni];
+
+        let pos: usize = kani::any();
+        kani::assume(pos < num);
+
+        assert_eq!(Desktop::divider_loc(lo, hi, num, 0), lo);
+        assert_eq!(Desktop::divider_loc(lo, hi, num, num), hi);
+        let a = Desktop::divider_loc(lo, hi, num, pos);
+        let b = Desktop::divider_loc(lo, hi, num, pos + 1);
+        assert!(lo <= a && a <= b && b <= hi);
+    }
+
+    #[kani::proof]
+    fn proof_calc_tile_rect_stays_within_bounds() {
+        let x1: i16 = kani::any();
+        let y1: i16 = kani::any();
+        let x2: i16 = kani::any();
+        let y2: i16 = kani::any();
+        kani::assume(
+            (-500..=500).contains(&x1)
+                && (-500..=500).contains(&y1)
+                && (x1..=500).contains(&x2)
+                && (y1..=500).contains(&y2),
+        );
+        let r = Rect::new(x1, y1, x2, y2);
+
+        // Representative grid shapes (cols, rows, left_over) for 1..=9 windows
+        let grids: [(usize, usize, usize); 6] = [
+            (1, 1, 0), // 1 window
+            (2, 1, 0), // 2 windows
+            (3, 1, 0), // 3 windows
+            (2, 2, 0), // 4 windows
+            (2, 2, 1), // 5 windows (left_over = 1)
+            (3, 2, 1), // 7 windows (left_over = 1)
+        ];
+        let gi: usize = kani::any();
+        kani::assume(gi < grids.len());
+        let (num_cols, num_rows, left_over) = grids[gi];
+        let count = num_cols * num_rows + left_over;
+
+        let pos: usize = kani::any();
+        kani::assume(pos < count);
+
+        let tile = Desktop::calc_tile_rect(pos, r, num_cols, num_rows, left_over);
+        assert!(r.a.x <= tile.a.x && tile.a.x <= tile.b.x && tile.b.x <= r.b.x);
+        assert!(r.a.y <= tile.a.y && tile.a.y <= tile.b.y && tile.b.y <= r.b.y);
+    }
+}

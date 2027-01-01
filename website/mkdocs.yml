@@ -4,7 +4,7 @@ site_author: Enzo Lombardi
 site_url: https://tv.enzolombardi.net/
 repo_url: https://github.com/aovestdipaperino/turbo-vision-4-rust
 repo_name: aovestdipaperino/turbo-vision-4-rust
-copyright: "&copy; 2025-2026 Enzo Lombardi &middot; MIT licensed"
+copyright: "&copy; 2025-2027 Enzo Lombardi &middot; MIT licensed"
 
 theme:
   name: material

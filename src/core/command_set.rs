@@ -20,9 +20,13 @@
 use crate::core::command::CommandId;
 use std::cell::RefCell;
 
-/// Maximum number of commands supported (65,536)
+/// Maximum number of commands supported (65,536; reduced to 128 under Kani
+/// so CBMC verifies all word-boundary cases exhaustively in milliseconds).
 /// Matches Borland: `MAX_COMMANDS` = 32 * 2048
+#[cfg(not(kani))]
 pub const MAX_COMMANDS: usize = 32 * 2048;
+#[cfg(kani)]
+pub const MAX_COMMANDS: usize = 32 * 4;
 
 // Global command set - matches Borland's TView::curCommandSet (tview.cc:67)
 // Uses thread_local to avoid Sync requirement while maintaining global accessibility
@@ -442,5 +446,77 @@ mod tests {
         // Restore a fully-enabled set for other tests sharing the thread-local
         init_command_set();
         enable_command(CM_CLOSE);
+    }
+}
+
+#[cfg(kani)]
+mod verification {
+    use super::*;
+
+    #[kani::proof]
+    fn proof_enable_disable_single_command() {
+        let cmd: CommandId = kani::any();
+        let other: CommandId = kani::any();
+        kani::assume((cmd as usize) < MAX_COMMANDS && (other as usize) < MAX_COMMANDS);
+        kani::assume(other != cmd);
+
+        let mut cs = CommandSet::new();
+        assert!(!cs.has(cmd));
+        assert!(!cs.has(other));
+
+        cs.enable_command(cmd);
+        assert!(cs.has(cmd));
+        assert!(!cs.has(other));
+
+        cs.disable_command(cmd);
+        assert!(!cs.has(cmd));
+        assert!(!cs.has(other));
+    }
+
+    #[kani::proof]
+    #[kani::unwind(35)]
+    fn proof_enable_range_exact_membership() {
+        let start: CommandId = kani::any();
+        let end: CommandId = kani::any();
+        let probe: CommandId = kani::any();
+        kani::assume((start as usize) < MAX_COMMANDS && (probe as usize) < MAX_COMMANDS);
+
+        let mut cs = CommandSet::new();
+        cs.enable_range(start, end);
+        if end < start {
+            assert!(!cs.has(probe));
+        } else {
+            let clamped_end = (end as usize).min(MAX_COMMANDS - 1) as CommandId;
+            assert_eq!(cs.has(probe), probe >= start && probe <= clamped_end);
+        }
+    }
+
+    #[kani::proof]
+    #[kani::unwind(35)]
+    fn proof_disable_range_exact_membership() {
+        let start: CommandId = kani::any();
+        let end: CommandId = kani::any();
+        let probe: CommandId = kani::any();
+        kani::assume((start as usize) < MAX_COMMANDS && (probe as usize) < MAX_COMMANDS);
+
+        let mut cs = CommandSet::with_all_enabled();
+        cs.disable_range(start, end);
+        if end < start {
+            assert!(cs.has(probe));
+        } else {
+            let clamped_end = (end as usize).min(MAX_COMMANDS - 1) as CommandId;
+            assert_eq!(cs.has(probe), !(probe >= start && probe <= clamped_end));
+        }
+    }
+
+    #[kani::proof]
+    fn proof_out_of_range_commands_always_enabled() {
+        let cmd: CommandId = kani::any();
+        kani::assume((cmd as usize) >= MAX_COMMANDS);
+
+        let mut cs = CommandSet::new();
+        assert!(cs.has(cmd));
+        cs.disable_command(cmd);
+        assert!(cs.has(cmd));
     }
 }

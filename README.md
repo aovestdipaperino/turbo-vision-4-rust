@@ -25,7 +25,12 @@ A Rust implementation of the classic Borland Turbo Vision text user interface fr
 Full documentation, user guide, tutorials and a side-by-side comparison with the original
 C++ application model live at **[tv.enzolombardi.net](https://tv.enzolombardi.net/)**.
 
-**Version 4.4.1 - PRODUCTION READY** ✅
+**Version 4.5.0 - PRODUCTION READY** ✅
+
+New in 4.5: 42 Kani formal verification proofs covering core primitives, terminal input parsing,
+PNG/DEFLATE screenshot encoding, picture mask validation, and widget layout/clamping math, plus
+fixes for every overflow, underflow, and infinite-loop edge case uncovered by the proofs (see
+[KANI-BUGS.md](KANI-BUGS.md) and [What's new](https://tv.enzolombardi.net/whats-new/)).
 
 New in 4.4: themes in true colors, a color of your own for shadows, windows that reach the edge of
 the desktop, built-in German, letters that work in open menus, check boxes, radio buttons and the

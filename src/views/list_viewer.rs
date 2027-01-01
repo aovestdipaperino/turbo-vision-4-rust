@@ -95,7 +95,9 @@ impl ListViewerState {
         }
 
         // Adjust top_item if out of range
-        if self.top_item >= range && range > 0 {
+        if range == 0 {
+            self.top_item = 0;
+        } else if self.top_item >= range {
             self.top_item = range - 1;
         }
     }
@@ -111,10 +113,12 @@ impl ListViewerState {
         self.focused = Some(item);
 
         // Scroll if needed to make item visible
-        if item < self.top_item {
+        if visible_rows == 0 {
+            self.top_item = item;
+        } else if item < self.top_item {
             // Item is above viewport - scroll up
             self.top_item = item;
-        } else if item >= self.top_item + visible_rows {
+        } else if item >= self.top_item.saturating_add(visible_rows) {
             // Item is below viewport - scroll down
             self.top_item = item - visible_rows + 1;
         }
@@ -172,7 +176,9 @@ impl ListViewerState {
     /// Move focus down one page
     pub fn focus_page_down(&mut self, visible_rows: usize) {
         if let Some(focused) = self.focused {
-            let new_focused = (focused + visible_rows).min(self.range.saturating_sub(1));
+            let new_focused = focused
+                .saturating_add(visible_rows)
+                .min(self.range.saturating_sub(1));
             self.focus_item(new_focused, visible_rows);
         } else if self.range > 0 {
             self.focus_item(0, visible_rows);
@@ -512,5 +518,60 @@ mod tests {
         state.focus_item_centered(2, visible_rows);
         assert_eq!(state.focused, Some(2));
         assert_eq!(state.top_item, 0);
+    }
+}
+
+#[cfg(kani)]
+mod verification {
+    use super::*;
+
+    fn assert_invariants(state: &ListViewerState) {
+        if state.range == 0 {
+            assert_eq!(state.focused, None);
+            assert_eq!(state.top_item, 0);
+        } else {
+            assert!(state.top_item < state.range);
+            if let Some(f) = state.focused {
+                assert!(f < state.range);
+            }
+        }
+    }
+
+    #[kani::proof]
+    fn proof_list_viewer_state_invariants() {
+        let range: usize = kani::any();
+        let item: usize = kani::any();
+        let visible_rows: usize = kani::any();
+        let new_range: usize = kani::any();
+
+        let mut state = ListViewerState::with_range(range);
+        assert_invariants(&state);
+
+        state.focus_item(item, visible_rows);
+        assert_invariants(&state);
+        if item < range && visible_rows > 0 {
+            let f = state.focused.unwrap();
+            assert_eq!(f, item);
+            assert!(state.top_item <= f);
+            assert!(f < state.top_item.saturating_add(visible_rows));
+        }
+
+        state.focus_next(visible_rows);
+        assert_invariants(&state);
+
+        state.focus_prev(visible_rows);
+        assert_invariants(&state);
+
+        state.focus_page_down(visible_rows);
+        assert_invariants(&state);
+
+        state.focus_page_up(visible_rows);
+        assert_invariants(&state);
+
+        state.focus_item_centered(item, visible_rows);
+        assert_invariants(&state);
+
+        state.set_range(new_range);
+        assert_invariants(&state);
     }
 }

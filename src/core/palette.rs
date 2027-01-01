@@ -1086,3 +1086,75 @@ mod tests {
         assert_eq!(shaded.bg, TvColor::DarkGray);
     }
 }
+
+#[cfg(kani)]
+mod verification {
+    use super::*;
+
+    #[kani::proof]
+    fn proof_attr_u8_roundtrip() {
+        let byte: u8 = kani::any();
+        let attr = Attr::from_u8(byte);
+        assert_eq!(attr.to_u8(), byte);
+        assert!(attr.style.is_empty());
+    }
+
+    #[kani::proof]
+    fn proof_tvcolor_ansi_bijection() {
+        let i: u8 = kani::any();
+        let j: u8 = kani::any();
+        kani::assume(i < 16 && j < 16);
+
+        let ci = TvColor::from_u8(i);
+        let cj = TvColor::from_u8(j);
+        assert_eq!(ci.to_index(), i);
+        assert!(ci.to_ansi_code() < 16);
+        if i != j {
+            assert_ne!(ci.to_ansi_code(), cj.to_ansi_code());
+        }
+    }
+
+    #[kani::proof]
+    #[kani::unwind(18)]
+    fn proof_tvcolor_from_rgb_minimizes_distance() {
+        let kr: u8 = kani::any();
+        let kg: u8 = kani::any();
+        let kb: u8 = kani::any();
+        kani::assume(kr < 16 && kg < 16 && kb < 16);
+        let r = (kr << 4) | kr;
+        let g = (kg << 4) | kg;
+        let b = (kb << 4) | kb;
+        let other_idx: u8 = kani::any();
+        kani::assume(other_idx < 16);
+
+        let best = TvColor::from_rgb(r, g, b);
+        assert!(!matches!(best, TvColor::Rgb { .. }));
+
+        let dist = |c: TvColor| -> u32 {
+            let (cr, cg, cb) = c.to_rgb();
+            let dr = i32::from(r) - i32::from(cr);
+            let dg = i32::from(g) - i32::from(cg);
+            let db = i32::from(b) - i32::from(cb);
+            (dr * dr + dg * dg + db * db) as u32
+        };
+
+        assert!(dist(best) <= dist(TvColor::from_u8(other_idx)));
+    }
+
+    #[kani::proof]
+    #[kani::unwind(10)]
+    fn proof_palette_get_panic_free() {
+        let raw: [u8; 8] = kani::any();
+        let len: usize = kani::any();
+        kani::assume(len <= raw.len());
+        let idx: usize = kani::any();
+
+        let pal = Palette::from_slice(&raw[..len]);
+        let val = pal.get(idx);
+        if idx == 0 || idx > len {
+            assert_eq!(val, 0);
+        } else {
+            assert_eq!(val, raw[idx - 1]);
+        }
+    }
+}

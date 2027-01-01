@@ -207,3 +207,24 @@ mod tests {
         assert_eq!(store.locales(), vec!["en".to_string(), "ca".to_string()]);
     }
 }
+
+#[cfg(kani)]
+mod verification {
+    use super::*;
+
+    #[kani::proof]
+    #[kani::unwind(6)]
+    fn proof_is_identifier_panic_free() {
+        let raw: [u8; 4] = kani::any();
+        let len: usize = kani::any();
+        kani::assume(len <= raw.len());
+        for &b in &raw[..len] {
+            kani::assume(b < 0x80);
+        }
+        let s = std::str::from_utf8(&raw[..len]).unwrap();
+        let ok = is_identifier(s);
+        if len == 0 {
+            assert!(!ok);
+        }
+    }
+}

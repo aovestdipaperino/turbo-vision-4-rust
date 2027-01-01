@@ -362,3 +362,64 @@ mod tests {
         assert_eq!(height_usize, 0);
     }
 }
+
+#[cfg(kani)]
+mod verification {
+    use super::*;
+
+    fn any_rect() -> Rect {
+        Rect::new(kani::any(), kani::any(), kani::any(), kani::any())
+    }
+
+    #[kani::proof]
+    fn proof_rect_intersect_algebra() {
+        let r1 = any_rect();
+        let r2 = any_rect();
+        let r3 = any_rect();
+
+        // Commutative, associative, idempotent
+        assert_eq!(r1.intersect(&r2), r2.intersect(&r1));
+        assert_eq!(
+            r1.intersect(&r2).intersect(&r3),
+            r1.intersect(&r2.intersect(&r3))
+        );
+        assert_eq!(r1.intersect(&r1), r1);
+
+        // Consistency with intersects() for non-empty rectangles
+        if !r1.is_empty() && !r2.is_empty() {
+            let inter = r1.intersect(&r2);
+            assert_eq!(r1.intersects(&r2), !inter.is_empty());
+
+            // Point containment of non-empty intersection
+            if !inter.is_empty() {
+                let p = Point::new(kani::any(), kani::any());
+                assert_eq!(inter.contains(p), r1.contains(p) && r2.contains(p));
+            }
+        }
+    }
+
+    #[kani::proof]
+    fn proof_rect_union_contains_both() {
+        let r1 = any_rect();
+        let r2 = any_rect();
+        kani::assume(!r1.is_empty() && !r2.is_empty());
+
+        let u = r1.union(&r2);
+        assert!(!u.is_empty());
+
+        let p = Point::new(kani::any(), kani::any());
+        if r1.contains(p) || r2.contains(p) {
+            assert!(u.contains(p));
+        }
+    }
+
+    #[kani::proof]
+    fn proof_rect_clamped_dimensions_non_negative() {
+        let r = any_rect();
+        kani::assume(r.b.x.checked_sub(r.a.x).is_some());
+        kani::assume(r.b.y.checked_sub(r.a.y).is_some());
+
+        assert!(r.width_clamped() >= 0);
+        assert!(r.height_clamped() >= 0);
+    }
+}

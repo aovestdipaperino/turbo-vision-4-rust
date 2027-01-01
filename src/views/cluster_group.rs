@@ -223,7 +223,9 @@ impl ClusterGroup {
             return;
         }
         let last = self.items.len() as i32 - 1;
-        self.focused_item = (self.focused_item as i32 + delta).clamp(0, last) as usize;
+        self.focused_item = (self.focused_item as i32)
+            .saturating_add(delta)
+            .clamp(0, last) as usize;
     }
 
     /// Index of the item whose hotkey `event` is.
@@ -1018,5 +1020,66 @@ mod tests {
         group.set_on_change(4242);
         form.press(key(KB_ALT_U));
         assert_eq!(heard.get(), 1);
+    }
+}
+
+#[cfg(kani)]
+mod verification {
+    use super::*;
+
+    fn make_group(kind: Kind, n: usize) -> ClusterGroup {
+        let mk = || Item {
+            label: String::new(),
+            hotkey: None,
+            hotkey_pos: None,
+            enabled: true,
+        };
+        let mut items = vec![mk(), mk(), mk(), mk()];
+        items.truncate(n);
+        ClusterGroup {
+            core: ViewCore::default(),
+            kind,
+            items,
+            value: if kind == Kind::Radio && n > 0 { 1 } else { 0 },
+            focused_item: 0,
+            on_change: 0,
+            view_state: State::empty(),
+        }
+    }
+
+    #[kani::proof]
+    #[kani::unwind(6)]
+    fn proof_cluster_check_and_radio_bitmask_invariants() {
+        let n: usize = kani::any();
+        kani::assume((1..=4).contains(&n));
+        let idx: usize = kani::any();
+        let other: usize = kani::any();
+        kani::assume(idx < n && other < n && other != idx);
+
+        // CheckBoxes: toggling idx only affects bit idx
+        let mut checks = make_group(Kind::Check, n);
+        assert_eq!(checks.item_mask(), (1u32 << n) - 1);
+        assert!(checks.set_bit(idx, true));
+        assert!(checks.is_set(idx));
+        assert!(!checks.is_set(other));
+        assert!(checks.set_bit(idx, false));
+        assert!(!checks.is_set(idx));
+        assert!(!checks.is_set(other));
+
+        // RadioButtons: exactly one bit is always set
+        let mut radios = make_group(Kind::Radio, n);
+        assert_eq!(radios.value.count_ones(), 1);
+        radios.set_bit(idx, true);
+        assert_eq!(radios.value.count_ones(), 1);
+        assert!(radios.is_set(idx));
+        assert!(!radios.is_set(other));
+        // Turning off a radio item is a no-op
+        assert!(!radios.set_bit(idx, false));
+        assert_eq!(radios.value.count_ones(), 1);
+
+        // move_focus never overflows or goes out of bounds
+        let delta: i32 = kani::any();
+        radios.move_focus(delta);
+        assert!(radios.focused_item < n);
     }
 }

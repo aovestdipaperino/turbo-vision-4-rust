@@ -287,3 +287,41 @@ mod tests {
         assert_eq!(Options::CENTERED, Options::CENTER_X | Options::CENTER_Y);
     }
 }
+
+#[cfg(kani)]
+mod verification {
+    use super::*;
+
+    #[kani::proof]
+    fn proof_state_flag_algebra() {
+        let a = State::from_bits(kani::any());
+        let b = State::from_bits(kani::any());
+        let c = State::from_bits(kani::any());
+
+        // Commutativity and associativity
+        assert_eq!(a | b, b | a);
+        assert_eq!(a & b, b & a);
+        assert_eq!((a | b) | c, a | (b | c));
+        assert_eq!((a & b) & c, a & (b & c));
+
+        // De Morgan's laws
+        assert_eq!(!(a | b), !a & !b);
+        assert_eq!(!(a & b), !a | !b);
+
+        // insert / remove / contains / intersects consistency
+        let mut s = a;
+        s.insert(b);
+        assert!(s.contains(b));
+        assert_eq!(s, a | b);
+
+        s.remove(b);
+        assert!(!s.intersects(b));
+        assert_eq!(s, a & !b);
+
+        let mut t = a;
+        t.set(b, true);
+        assert!(t.contains(b));
+        t.set(b, false);
+        assert!(!t.intersects(b));
+    }
+}

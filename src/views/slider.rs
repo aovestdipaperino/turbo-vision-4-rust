@@ -545,3 +545,53 @@ mod tests {
         );
     }
 }
+
+#[cfg(kani)]
+mod verification {
+    use super::*;
+
+    #[kani::proof]
+    fn proof_slider_mapping_invariants() {
+        let ranges: [(i64, i64); 6] = [
+            (0, 0),
+            (5, 5),
+            (-10, 10),
+            (10, -10),
+            (0, 100),
+            (i64::MIN, i64::MAX),
+        ];
+        let r_idx: usize = kani::any();
+        kani::assume(r_idx < ranges.len());
+        let (min_in, max_in) = ranges[r_idx];
+
+        let widths: [usize; 6] = [0, 1, 2, 10, 80, 200];
+        let w_idx: usize = kani::any();
+        kani::assume(w_idx < widths.len());
+        let width = widths[w_idx];
+
+        let val_in: i64 = kani::any();
+
+        let mut slider = Slider::new(Rect::new(0, 0, 10, 1), min_in, max_in);
+        let (lo, hi) = slider.range();
+        assert!(lo <= hi);
+
+        slider.set_value(val_in);
+        assert!(slider.value() >= lo && slider.value() <= hi);
+
+        let col = slider.thumb_col(width);
+        if width == 0 {
+            assert_eq!(col, 0);
+        } else {
+            assert!(col < width);
+        }
+
+        let c1: i16 = kani::any();
+        let c2: i16 = kani::any();
+        kani::assume(c1 <= c2);
+        let v1 = slider.value_at(c1, width);
+        let v2 = slider.value_at(c2, width);
+        assert!(v1 >= lo && v1 <= hi);
+        assert!(v2 >= lo && v2 <= hi);
+        assert!(v1 <= v2);
+    }
+}

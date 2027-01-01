@@ -5,6 +5,39 @@ in prose, newest first. If you are moving a project onto 4.0.0, work through
 [the 4.0 upgrade guide](reference/upgrading-4.0.md) instead: it is the same ground as an ordered
 checklist. Moving from 3.0.0 instead uses [the 3.0 upgrade guide](reference/upgrading.md).
 
+## 4.5.0 &mdash; January 2027
+
+This release adds **42 formal verification proofs** written with the
+[Kani Rust Verifier](https://model-checking.github.io/kani/), and fixes every edge case they
+uncovered.
+
+The proofs live alongside the code under `#[cfg(kani)]` across nineteen modules: raw terminal
+input parsing (`InputParser`), the self-contained PNG / stored-DEFLATE / CRC-32 / Adler-32
+screenshot encoder and 8&times;16 glyph renderer, the Borland picture mask state machine
+(`PictureValidator`), the 65,536-command bitfield (`CommandSet`), colour and palette encoding
+(`TvColor`, `Attr`, `Palette`), rectangle geometry (`Rect`), `DrawBuffer`, `State` bitflag
+algebra, terminal clip-stack monotonicity, desktop tiling (`divider_loc` and `calc_tile_rect`),
+and the clamping and layout arithmetic of `ScrollBar`, `Slider`, `ProgressBar`, `Spinner`,
+`ListViewerState`, `Scroller`, `SplitPane`, `Tooltip`, `ClusterGroup`, `Table`, and the
+fallback `i18n::simple` parser. Anyone with `cargo-kani` installed can re-verify the suite with
+`cargo kani --lib --no-default-features --features screenshot -j --output-format=terse`.
+
+**Fixes worth knowing about.** Writing the proofs surfaced real arithmetic, bounds, and
+termination bugs that unit tests had not hit:
+
+- `DrawBuffer::move_buf` no longer panics with underflow when `pos` lies past the buffer or
+  overflows on large `count`.
+- `PictureValidator` no longer overflows `usize` on large `*` repetition counts, no longer
+  loops forever on a trailing `;` escape or zero-width open-ended repetition (`*[]`, `*{}`),
+  rejects unmatched closing brackets (`][`, `}{`), and no longer overshoots a subgroup boundary
+  in `skip_to_comma` when a subgroup ends immediately before an outer comma.
+- `ScrollBar`, `Spinner`, `ListViewerState`, `Scroller`, `Tooltip`, and `ClusterGroup` now
+  handle inverted or extreme integer ranges (`i64::MIN` steps, `i32::MIN..=i32::MAX` scroll
+  ranges, zero-height lists, and zero-width tooltip bounds) without panicking or breaking their
+  clamping invariants.
+
+Every finding and counterexample is recorded in `KANI-BUGS.md` in the repository.
+
 ## 4.4.0 &mdash; December 2026
 
 This release is the work of [Thomas Tanner](https://github.com/ttanner), who sent fifteen pull

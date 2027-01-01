@@ -402,6 +402,9 @@ fn tilde_key(params: &[u8]) -> Option<CKC> {
 /// them: m = 1 + (Shift=1 | Alt=2 | Ctrl=4 | Meta=8). Meta has no
 /// `KeyModifiers` bit here and is ignored.
 fn csi_modifiers(params: &[u8]) -> KeyModifiers {
+    if params.is_empty() {
+        return KeyModifiers::empty();
+    }
     let m: u16 = std::str::from_utf8(params)
         .ok()
         .and_then(|s| s.split(';').nth(1))
@@ -631,5 +634,75 @@ mod tests {
             crate::core::event::KB_TEXT,
             "not KB_ESC"
         );
+    }
+}
+
+#[cfg(kani)]
+mod verification {
+    use super::*;
+
+    #[kani::proof]
+    #[kani::unwind(6)]
+    fn proof_parse_ss3_consumes_three_bytes() {
+        let b2: u8 = kani::any();
+        let mut parser = InputParser::new();
+        parser.buffer.extend_from_slice(&[0x1b, b'O', b2]);
+
+        let res = parser.try_parse();
+        assert!(res.is_some());
+        let (_, consumed) = res.unwrap();
+        assert_eq!(consumed, 3);
+    }
+
+    #[kani::proof]
+    #[kani::unwind(6)]
+    fn proof_parse_escape_alt_or_esc_valid_consume() {
+        let b1: u8 = kani::any();
+        kani::assume(b1 != b'[' && b1 != b'O');
+        let mut parser = InputParser::new();
+        parser.buffer.extend_from_slice(&[0x1b, b1]);
+
+        let res = parser.try_parse();
+        assert!(res.is_some());
+        let (_, consumed) = res.unwrap();
+        assert!(consumed == 1 || consumed == 2);
+    }
+
+    #[kani::proof]
+    #[kani::unwind(6)]
+    fn proof_parse_single_control_byte_consumes_one() {
+        let b0: u8 = kani::any();
+        kani::assume(b0 < 0x20 && b0 != 0x1b);
+        let mut parser = InputParser::new();
+        parser.buffer.push(b0);
+
+        let res = parser.try_parse();
+        assert!(res.is_some());
+        let (_, consumed) = res.unwrap();
+        assert_eq!(consumed, 1);
+    }
+
+    #[kani::proof]
+    #[kani::unwind(8)]
+    fn proof_tilde_key_panic_free() {
+        let raw: [u8; 6] = kani::any();
+        let len: usize = kani::any();
+        kani::assume(len <= raw.len());
+
+        let _ = tilde_key(&raw[..len]);
+    }
+
+    #[kani::proof]
+    #[kani::unwind(8)]
+    fn proof_parse_mouse_normal_consumes_six_bytes() {
+        let cb: u8 = kani::any();
+        let cx: u8 = kani::any();
+        let cy: u8 = kani::any();
+        let bytes = [0x1b, b'[', b'M', cb, cx, cy];
+
+        let mut parser = InputParser::new();
+        let events = parser.parse(&bytes);
+        assert_eq!(events.len(), 1);
+        assert!(parser.buffer.is_empty());
     }
 }

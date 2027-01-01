@@ -1448,3 +1448,51 @@ mod tests {
         assert!(!written.lock().expect("lock").is_empty());
     }
 }
+
+#[cfg(kani)]
+mod verification {
+    use super::*;
+
+    fn effective_clip(stack: &[Rect]) -> Option<Rect> {
+        if stack.is_empty() {
+            None
+        } else {
+            let mut result = stack[0];
+            for clip in &stack[1..] {
+                result = result.intersect(clip);
+            }
+            Some(result)
+        }
+    }
+
+    #[kani::proof]
+    #[kani::unwind(5)]
+    fn proof_clip_stack_is_monotonic_and_restores_on_pop() {
+        let r0 = Rect::new(kani::any(), kani::any(), kani::any(), kani::any());
+        let r1 = Rect::new(kani::any(), kani::any(), kani::any(), kani::any());
+        let r2 = Rect::new(kani::any(), kani::any(), kani::any(), kani::any());
+        kani::assume(!r0.is_empty() && !r1.is_empty() && !r2.is_empty());
+
+        let stack1 = [r0];
+        let stack2 = [r0, r1];
+        let stack3 = [r0, r1, r2];
+
+        let c1 = effective_clip(&stack1).unwrap();
+        let c2 = effective_clip(&stack2).unwrap();
+        let c3 = effective_clip(&stack3).unwrap();
+
+        let p = Point::new(kani::any(), kani::any());
+        // Monotonicity: pushing a clip never expands the visible region
+        if !c2.is_empty() && c2.contains(p) {
+            assert!(c1.contains(p));
+        }
+        if !c3.is_empty() && c3.contains(p) {
+            assert!(c2.contains(p));
+            assert!(c1.contains(p));
+        }
+        // Pop restores exact previous clip
+        assert_eq!(effective_clip(&stack3[..2]), Some(c2));
+        assert_eq!(effective_clip(&stack3[..1]), Some(c1));
+        assert_eq!(effective_clip(&stack3[..0]), None);
+    }
+}

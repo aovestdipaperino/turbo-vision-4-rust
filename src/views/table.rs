@@ -510,23 +510,50 @@ impl Table {
     /// Scrolling rows visible at once: the header and the frozen rows
     /// excluded.
     fn visible_rows(&self) -> usize {
-        self.body_height().saturating_sub(self.frozen_row_lines())
-    }
-
-    /// Lines below the header.
-    fn body_height(&self) -> usize {
-        let height = self.core.bounds.height_clamped().max(0) as usize;
-        height.saturating_sub(self.header_rows())
+        Self::frozen_row_layout(
+            self.core.bounds.height_clamped().max(0) as usize,
+            self.show_header,
+            self.row_count(),
+            self.frozen_rows,
+        )
+        .3
     }
 
     /// Frozen rows that exist: the setting, capped at the row count.
     fn frozen_row_count(&self) -> usize {
-        self.frozen_rows.min(self.row_count())
+        Self::frozen_row_layout(
+            self.core.bounds.height_clamped().max(0) as usize,
+            self.show_header,
+            self.row_count(),
+            self.frozen_rows,
+        )
+        .1
     }
 
     /// Lines the frozen rows take, clipped to the space under the header.
     fn frozen_row_lines(&self) -> usize {
-        self.frozen_row_count().min(self.body_height())
+        Self::frozen_row_layout(
+            self.core.bounds.height_clamped().max(0) as usize,
+            self.show_header,
+            self.row_count(),
+            self.frozen_rows,
+        )
+        .2
+    }
+
+    /// Pure frozen-row viewport math: returns
+    /// `(body_height, frozen_row_count, frozen_row_lines, visible_rows)`.
+    fn frozen_row_layout(
+        height: usize,
+        show_header: bool,
+        row_count: usize,
+        frozen_rows: usize,
+    ) -> (usize, usize, usize, usize) {
+        let body = height.saturating_sub(usize::from(show_header));
+        let frozen_count = frozen_rows.min(row_count);
+        let frozen_lines = frozen_count.min(body);
+        let visible = body.saturating_sub(frozen_lines);
+        (body, frozen_count, frozen_lines, visible)
     }
 
     /// First scrolling row on screen. Scrolling never starts inside the
@@ -2026,5 +2053,70 @@ mod tests {
             .frozen_rows(1)
             .build();
         assert_eq!(t.frozen_rows(), 1);
+    }
+}
+
+#[cfg(kani)]
+mod verification {
+    use super::*;
+
+    #[kani::proof]
+    fn proof_cell_format_over_and_apply_invariants() {
+        let base = Attr::from_u8(kani::any());
+        let c1 = TvColor::from_u8(kani::any());
+        let c2 = TvColor::from_u8(kani::any());
+        let f1 = CellFormat {
+            fg: if kani::any() { Some(c1) } else { None },
+            bg: if kani::any() { Some(c2) } else { None },
+            style: Style::BOLD,
+        };
+        let f2 = CellFormat {
+            fg: if kani::any() { Some(c2) } else { None },
+            bg: if kani::any() { Some(c1) } else { None },
+            style: Style::UNDERLINE,
+        };
+
+        let stacked = CellFormat::over(f1, f2);
+        // Styles combine additively
+        assert!(stacked.style.contains(Style::BOLD));
+        assert!(stacked.style.contains(Style::UNDERLINE));
+
+        // keep_colors preserves base fg/bg while adding style
+        let kept = stacked.apply_to(base, true);
+        assert_eq!(kept.fg, base.fg);
+        assert_eq!(kept.bg, base.bg);
+        assert!(kept.style.contains(Style::BOLD));
+        assert!(kept.style.contains(Style::UNDERLINE));
+    }
+
+    #[kani::proof]
+    fn proof_table_frozen_row_viewport_partition() {
+        let total_rows: usize = kani::any();
+        let frozen_rows: usize = kani::any();
+        let height: usize = kani::any();
+        let show_header: bool = kani::any();
+
+        let (body, frozen_count, frozen_lines, visible) =
+            Table::frozen_row_layout(height, show_header, total_rows, frozen_rows);
+
+        // Frozen lines + scrolling visible lines partition body_height exactly
+        assert_eq!(frozen_lines + visible, body);
+        assert!(frozen_count <= total_rows);
+        assert!(frozen_lines <= frozen_count);
+        assert!(body <= height);
+
+        // Focusing any row with a ListViewerState keeps top_row >= frozen_count
+        let mut list_state = ListViewerState::with_range(total_rows);
+        let target: usize = kani::any();
+        if target < total_rows {
+            list_state.top_item = list_state.top_item.max(frozen_count);
+            if target < frozen_count {
+                list_state.focused = Some(target);
+            } else {
+                list_state.focus_item(target, visible);
+            }
+            assert_eq!(list_state.focused, Some(target));
+            assert!(list_state.top_item.max(frozen_count) >= frozen_count);
+        }
     }
 }

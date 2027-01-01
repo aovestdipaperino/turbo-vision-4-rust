@@ -126,7 +126,7 @@ impl Spinner {
 
     /// Amount one Up or Down press moves the value. Zero is treated as one.
     pub fn set_step(&mut self, step: i64) {
-        self.step = if step == 0 { 1 } else { step.abs() };
+        self.step = if step == 0 { 1 } else { step.saturating_abs() };
     }
 
     /// Text shown after the number, such as `"%"` or `" ms"`.
@@ -743,5 +743,55 @@ mod tests {
         assert_eq!(s.value(), 15);
         assert_eq!(s.range(), (10, 20));
         assert_eq!(s.display_text(), "15 ms");
+    }
+}
+
+#[cfg(kani)]
+mod verification {
+    use super::*;
+
+    #[kani::proof]
+    fn proof_spinner_value_always_in_range() {
+        let min_in: i64 = kani::any();
+        let max_in: i64 = kani::any();
+        let val_in: i64 = kani::any();
+        let step_in: i64 = kani::any();
+        let wrap: bool = kani::any();
+        let digit: u32 = kani::any();
+        kani::assume(digit < 10);
+
+        let mut spin = Spinner::new(Rect::new(0, 0, 12, 1), min_in, max_in);
+        let (lo, hi) = spin.range();
+        assert!(lo <= hi);
+        assert!(spin.value() >= lo && spin.value() <= hi);
+
+        spin.set_step(step_in);
+        assert!(spin.step >= 1);
+        spin.set_wrap(wrap);
+
+        spin.set_value(val_in);
+        assert!(spin.value() >= lo && spin.value() <= hi);
+
+        spin.step_up();
+        assert!(spin.value() >= lo && spin.value() <= hi);
+
+        spin.step_down();
+        assert!(spin.value() >= lo && spin.value() <= hi);
+
+        spin.push_digit(digit);
+        assert!(spin.value() >= lo && spin.value() <= hi);
+
+        spin.pop_digit();
+        assert!(spin.value() >= lo && spin.value() <= hi);
+
+        spin.negate();
+        assert!(spin.value() >= lo && spin.value() <= hi);
+
+        let min2: i64 = kani::any();
+        let max2: i64 = kani::any();
+        spin.set_range(min2, max2);
+        let (lo2, hi2) = spin.range();
+        assert!(lo2 <= hi2);
+        assert!(spin.value() >= lo2 && spin.value() <= hi2);
     }
 }

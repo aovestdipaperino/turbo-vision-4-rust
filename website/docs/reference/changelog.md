@@ -7,6 +7,48 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.5.0] - 2027-01-01
+
+### Added
+- **Formal verification with Kani.** Added 42 `#[cfg(kani)]` `#[kani::proof]`
+  harnesses across 19 modules covering terminal input parsing (`InputParser`),
+  self-contained PNG / stored-DEFLATE / CRC-32 / Adler-32 / glyph rendering,
+  picture mask validation (`PictureValidator`), command bitfields
+  (`CommandSet`), color & palette encoding (`TvColor`, `Attr`, `Palette`),
+  rectangle geometry (`Rect`), `DrawBuffer`, `State` bitflag algebra, terminal
+  clip-stack monotonicity, desktop tiling (`divider_loc`, `calc_tile_rect`),
+  and widget math (`ScrollBar`, `Slider`, `ProgressBar`, `Spinner`,
+  `ListViewerState`, `Scroller`, `SplitPane`, `Tooltip`, `ClusterGroup`,
+  `Table`, and `i18n::simple`). Run with
+  `cargo kani --lib --no-default-features --features screenshot -j --output-format=terse`.
+- Documented every bug discovered during formal verification in `KANI-BUGS.md`.
+
+### Fixed
+- `DrawBuffer::move_buf`: no longer underflows or panics when `pos > self.data.len()`,
+  and no longer overflows `usize` on large `pos + count` or `pos + src.len()`.
+- `PictureValidator` (`PicMachine` and `syntax_check`): fixed unchecked `usize`
+  overflow on large `*` repetition counts, infinite loops in `to_group_end` on a
+  trailing `;` and in open-ended `*` on zero-width groups (`*[]`, `*{}`),
+  `skip_to_comma` overshooting `term_ch` when `pic[term_ch] == ','` (caught
+  directly by Kani), `term_ch - 1` underflow in `group`, and unmatched closing
+  brackets (`][`, `}{`) accepted by `syntax_check`.
+- `ScrollBar`: `set_range` now enforces `max_val >= min_val` like `set_params`,
+  and `get_pos` / `get_size` widen intermediate subtractions to prevent overflow
+  across `i32::MIN..=i32::MAX` ranges and extreme `Rect` bounds.
+- `Spinner`: `set_step` uses `saturating_abs()` so `i64::MIN` no longer panics
+  or overflows `-self.step` in `step_down`.
+- `ListViewerState`: `focus_item` handles `visible_rows == 0` without pushing
+  `top_item` past `item`/`range`, `set_range(0)` resets `top_item` to `0`, and
+  `focus_item` / `focus_page_down` use saturating addition to avoid `usize`
+  overflow.
+- `Scroller`: `max_delta` and `update_scrollbars` widen `limit - page` to `i32`
+  to avoid `i16` overflow on extreme or inverted bounds.
+- `Tooltip::popup_area`: returns `None` on zero-width bounds instead of a
+  1-cell out-of-bounds rect, clamps negative `target.a.x` to `0`, and avoids
+  `i16` overflow/underflow on `x + width` and `target.a.y - 1`.
+- `ClusterGroup::move_focus`: uses `saturating_add` so large deltas cannot
+  overflow `i32`.
+
 ## [4.4.1] - 2026-12-30
 
 ### Added

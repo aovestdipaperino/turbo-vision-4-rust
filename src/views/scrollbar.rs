@@ -134,8 +134,8 @@ impl ScrollBar {
 
     pub fn set_range(&mut self, min_val: i32, max_val: i32) {
         self.min_val = min_val;
-        self.max_val = max_val;
-        self.value = self.value.max(min_val).min(max_val);
+        self.max_val = max_val.max(min_val);
+        self.value = self.value.max(self.min_val).min(self.max_val);
     }
 
     pub fn get_value(&self) -> i32 {
@@ -149,11 +149,12 @@ impl ScrollBar {
 
     /// Get the size of the scrollbar track (not including arrows)
     fn get_size(&self) -> i32 {
-        if self.is_vertical {
-            i32::from((self.core.bounds.height() - 2).max(1))
+        let span = if self.is_vertical {
+            i32::from(self.core.bounds.b.y) - i32::from(self.core.bounds.a.y)
         } else {
-            i32::from((self.core.bounds.width() - 2).max(1))
-        }
+            i32::from(self.core.bounds.b.x) - i32::from(self.core.bounds.a.x)
+        };
+        (span - 2).max(1)
     }
 
     /// Thumb size in track cells: each content unit (line/column) maps to
@@ -173,11 +174,12 @@ impl ScrollBar {
         let track = self.get_size();
         let thumb = self.get_thumb_size();
         let usable = track - thumb;
-        let range = self.max_val - self.min_val;
+        let range = i64::from(self.max_val) - i64::from(self.min_val);
         if range <= 0 || usable <= 0 {
             0
         } else {
-            (i64::from(self.value - self.min_val) * i64::from(usable) / i64::from(range))
+            let offset = i64::from(self.value) - i64::from(self.min_val);
+            (offset * i64::from(usable) / range)
                 .max(0)
                 .min(i64::from(usable)) as i32
         }
@@ -869,5 +871,68 @@ mod tests {
         let mut e = Event::broadcast(crate::core::command::CM_MOUSE_AUTO_REPEAT);
         bar.handle_event(&mut e);
         assert_eq!(e.what, EventType::Broadcast);
+    }
+}
+
+#[cfg(kani)]
+mod verification {
+    use super::*;
+
+    #[kani::proof]
+    fn proof_scrollbar_params_and_pos_invariants() {
+        let x1: i16 = kani::any();
+        let y1: i16 = kani::any();
+        let x2: i16 = kani::any();
+        let y2: i16 = kani::any();
+        kani::assume(
+            (-100..=100).contains(&x1)
+                && (-100..=100).contains(&y1)
+                && (-100..=100).contains(&x2)
+                && (-100..=100).contains(&y2),
+        );
+        let bounds = Rect::new(x1, y1, x2, y2);
+        let is_vertical: bool = kani::any();
+        let mut bar = if is_vertical {
+            ScrollBar::new_vertical(bounds)
+        } else {
+            ScrollBar::new_horizontal(bounds)
+        };
+
+        let min_val: i32 = kani::any();
+        let max_val: i32 = kani::any();
+        let value: i32 = kani::any();
+        let total: i32 = kani::any();
+        kani::assume(
+            (-1000..=1000).contains(&min_val)
+                && (-1000..=1000).contains(&max_val)
+                && (-1000..=1000).contains(&value)
+                && (-10..=1000).contains(&total),
+        );
+
+        bar.set_params(value, min_val, max_val, 1, 1);
+        bar.set_total(total);
+
+        assert!(bar.min_val <= bar.max_val);
+        assert!(bar.get_value() >= bar.min_val && bar.get_value() <= bar.max_val);
+
+        let track = bar.get_size();
+        let thumb = bar.get_thumb_size();
+        let pos = bar.get_pos();
+
+        assert!(track >= 1);
+        assert!(thumb >= 0 && thumb <= track);
+        assert!(pos >= 0 && pos <= track - thumb);
+
+        let min2: i32 = kani::any();
+        let max2: i32 = kani::any();
+        bar.set_range(min2, max2);
+        assert!(bar.min_val <= bar.max_val);
+        assert!(bar.get_value() >= bar.min_val && bar.get_value() <= bar.max_val);
+
+        // Extreme i32::MIN..=i32::MAX range never overflows
+        bar.set_params(0, i32::MIN, i32::MAX, 1, 1);
+        bar.set_total(100);
+        let p_ext = bar.get_pos();
+        assert!(p_ext >= 0 && p_ext <= bar.get_size() - bar.get_thumb_size());
     }
 }

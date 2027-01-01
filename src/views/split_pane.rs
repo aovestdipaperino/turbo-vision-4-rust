@@ -731,3 +731,60 @@ mod tests {
         assert_eq!(s.position(), 10, "clamped up to the first minimum");
     }
 }
+
+#[cfg(kani)]
+mod verification {
+    use super::*;
+
+    #[kani::proof]
+    fn proof_split_pane_partition_invariants() {
+        let w: i16 = kani::any();
+        let h: i16 = kani::any();
+        kani::assume((1..=500).contains(&w) && (1..=500).contains(&h));
+
+        let orientation = if kani::any() {
+            Orientation::Vertical
+        } else {
+            Orientation::Horizontal
+        };
+        let pos: i16 = kani::any();
+        let min1: i16 = kani::any();
+        let min2: i16 = kani::any();
+        kani::assume((-10..=500).contains(&min1) && (-10..=500).contains(&min2));
+
+        let mut split = SplitPane::new(Rect::new(0, 0, w, h), orientation, pos);
+        split.set_minimums(min1, min2);
+
+        let first = split.first_area();
+        let div = split.divider_area();
+        let second = split.second_area();
+
+        // Non-negative dimensions on all three regions
+        assert!(first.width() >= 0 && first.height() >= 0);
+        assert!(div.width() >= 0 && div.height() >= 0);
+        assert!(second.width() >= 0 && second.height() >= 0);
+
+        // No pair of non-empty regions overlaps
+        if !first.is_empty() && !second.is_empty() {
+            assert!(!first.intersects(&second));
+        }
+        if !first.is_empty() {
+            assert!(!first.intersects(&div));
+        }
+        if !second.is_empty() {
+            assert!(!second.intersects(&div));
+        }
+
+        // Exact partition of the split axis
+        match orientation {
+            Orientation::Vertical => {
+                assert_eq!(first.width() + div.width() + second.width(), w);
+                assert_eq!(div.width(), DIVIDER_SIZE);
+            }
+            Orientation::Horizontal => {
+                assert_eq!(first.height() + div.height() + second.height(), h);
+                assert_eq!(div.height(), DIVIDER_SIZE);
+            }
+        }
+    }
+}

@@ -100,7 +100,8 @@ impl<'a> PicMachine<'a> {
         let mut brk_level = 0i32;
         let mut brc_level = 0i32;
         loop {
-            if *i == term_ch {
+            if *i >= term_ch {
+                *i = term_ch;
                 return;
             }
             match self.pic_at(*i) {
@@ -112,6 +113,9 @@ impl<'a> PicMachine<'a> {
                 _ => {}
             }
             *i += 1;
+            if *i > term_ch {
+                *i = term_ch;
+            }
             if brk_level == 0 && brc_level == 0 {
                 return;
             }
@@ -128,7 +132,7 @@ impl<'a> PicMachine<'a> {
                 break;
             }
         }
-        if self.pic_at(self.index) == ',' {
+        if self.index < term_ch && self.pic_at(self.index) == ',' {
             self.index += 1;
         }
         self.index < term_ch
@@ -149,7 +153,9 @@ impl<'a> PicMachine<'a> {
         self.index += 1; // Skip '*'
 
         while self.pic_at(self.index).is_ascii_digit() {
-            itr = itr * 10 + (self.pic_at(self.index) as usize - '0' as usize);
+            itr = itr
+                .saturating_mul(10)
+                .saturating_add(self.pic_at(self.index) as usize - '0' as usize);
             self.index += 1;
         }
 
@@ -170,9 +176,10 @@ impl<'a> PicMachine<'a> {
             }
         } else {
             loop {
+                let prev_j = self.jndex;
                 self.index = k;
                 rslt = self.process(term_ch);
-                if rslt != PicResult::Complete {
+                if rslt != PicResult::Complete || self.jndex == prev_j {
                     break;
                 }
             }
@@ -189,7 +196,7 @@ impl<'a> PicMachine<'a> {
     fn group(&mut self, in_term: usize) -> PicResult {
         let term_ch = self.calc_term(in_term);
         self.index += 1;
-        let rslt = self.process(term_ch - 1);
+        let rslt = self.process(term_ch.saturating_sub(1));
         if !is_incomplete(rslt) {
             self.index = term_ch;
         }
@@ -226,7 +233,7 @@ impl<'a> PicMachine<'a> {
     fn scan(&mut self, term_ch: usize) -> PicResult {
         let mut rslt = PicResult::Empty;
 
-        while self.index != term_ch && self.pic_at(self.index) != ',' {
+        while self.index < term_ch && self.pic_at(self.index) != ',' {
             if self.jndex >= self.input.len() {
                 return self.check_complete(rslt, term_ch);
             }
@@ -406,7 +413,11 @@ impl PictureValidator {
     /// Matches Borland's `syntaxCheck`.
     fn syntax_check(&self) -> bool {
         let pic: Vec<char> = self.mask.chars().collect();
-        if pic.is_empty() || *pic.last().unwrap() == ';' {
+        Self::syntax_check_chars(&pic)
+    }
+
+    fn syntax_check_chars(pic: &[char]) -> bool {
+        if pic.is_empty() {
             return false;
         }
         let mut brk = 0i32;
@@ -415,10 +426,25 @@ impl PictureValidator {
         while i < pic.len() {
             match pic[i] {
                 '[' => brk += 1,
-                ']' => brk -= 1,
+                ']' => {
+                    brk -= 1;
+                    if brk < 0 {
+                        return false;
+                    }
+                }
                 '{' => brc += 1,
-                '}' => brc -= 1,
-                ';' => i += 1,
+                '}' => {
+                    brc -= 1;
+                    if brc < 0 {
+                        return false;
+                    }
+                }
+                ';' => {
+                    if i + 1 >= pic.len() {
+                        return false;
+                    }
+                    i += 1;
+                }
                 _ => {}
             }
             i += 1;
@@ -807,5 +833,99 @@ mod tests {
             .build();
 
         assert!(validator.is_valid("(555) 123-4567"));
+    }
+}
+
+#[cfg(kani)]
+mod verification {
+    use super::*;
+
+    const MASK_ALPHABET: [char; 14] = [
+        '#', '?', '&', '!', '@', '*', '{', '}', '[', ']', ',', ';', 'a', '2',
+    ];
+
+    fn any_mask_char() -> char {
+        let idx: usize = kani::any();
+        kani::assume(idx < MASK_ALPHABET.len());
+        MASK_ALPHABET[idx]
+    }
+
+    #[kani::proof]
+    #[kani::unwind(6)]
+    fn proof_syntax_check_rejects_unmatched_and_trailing_escape() {
+        let pic = [
+            any_mask_char(),
+            any_mask_char(),
+            any_mask_char(),
+            any_mask_char(),
+        ];
+        let len: usize = kani::any();
+        kani::assume(len <= 4);
+        let slice = &pic[..len];
+
+        let ok = PictureValidator::syntax_check_chars(slice);
+        if len == 0 {
+            assert!(!ok);
+        }
+        if len == 2 && slice[0] == ']' && slice[1] == '[' {
+            assert!(!ok);
+        }
+        if len == 2 && slice[0] == '}' && slice[1] == '{' {
+            assert!(!ok);
+        }
+        if len == 1 && slice[0] == ';' {
+            assert!(!ok);
+        }
+    }
+
+    #[kani::proof]
+    #[kani::unwind(6)]
+    fn proof_to_group_end_terminates_within_bounds() {
+        let pic = [
+            any_mask_char(),
+            any_mask_char(),
+            any_mask_char(),
+            any_mask_char(),
+        ];
+        let term_ch: usize = kani::any();
+        let start: usize = kani::any();
+        kani::assume(term_ch <= 4 && start <= term_ch);
+
+        let m = PicMachine {
+            pic: &pic,
+            input: Vec::new(),
+            index: 0,
+            jndex: 0,
+        };
+        let mut i = start;
+        m.to_group_end(&mut i, term_ch);
+        assert!(i <= term_ch);
+        if start < term_ch {
+            assert!(i > start);
+        }
+    }
+
+    #[kani::proof]
+    #[kani::unwind(6)]
+    fn proof_skip_to_comma_terminates_within_bounds() {
+        let pic = [
+            any_mask_char(),
+            any_mask_char(),
+            any_mask_char(),
+            any_mask_char(),
+        ];
+        let term_ch: usize = kani::any();
+        let start: usize = kani::any();
+        kani::assume(term_ch <= 4 && start <= term_ch);
+
+        let mut m = PicMachine {
+            pic: &pic,
+            input: Vec::new(),
+            index: start,
+            jndex: 0,
+        };
+        let has_more = m.skip_to_comma(term_ch);
+        assert!(m.index <= term_ch);
+        assert_eq!(has_more, m.index < term_ch);
     }
 }

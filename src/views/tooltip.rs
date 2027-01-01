@@ -174,20 +174,28 @@ impl Tooltip {
     /// above it when there is no room, and pushed left to fit the bounds.
     fn popup_area(&self, index: usize) -> Option<Rect> {
         let hint = self.hints.get(index)?;
-        let width = hint.text.chars().count() + HINT_PADDING * 2;
-        let width = (width as i16).min(self.core.bounds.width()).max(1);
+        Self::compute_popup_area(self.extent(), hint.target, hint.text.chars().count())
+    }
 
-        let mut x = hint.target.a.x;
-        if x + width > self.extent().b.x {
-            x = (self.extent().b.x - width).max(0);
+    fn compute_popup_area(extent: Rect, target: Rect, text_len: usize) -> Option<Rect> {
+        let max_w = extent.width_clamped();
+        if max_w <= 0 || extent.b.y <= 0 {
+            return None;
+        }
+        let raw_w = text_len.saturating_add(HINT_PADDING * 2);
+        let width = (raw_w.min(max_w as usize) as i16).max(1);
+
+        let mut x = target.a.x.max(0);
+        if i32::from(x) + i32::from(width) > i32::from(extent.b.x) {
+            x = (extent.b.x - width).max(0);
         }
 
-        let mut y = hint.target.b.y;
-        if y >= self.extent().b.y {
+        let mut y = target.b.y;
+        if y >= extent.b.y {
             // No room below: sit above the control instead.
-            y = hint.target.a.y - 1;
+            y = target.a.y.saturating_sub(1);
         }
-        if y < 0 || y >= self.extent().b.y {
+        if y < 0 || y >= extent.b.y {
             return None;
         }
 
@@ -564,5 +572,30 @@ mod tests {
         assert_eq!(event.command, crate::core::command::CM_IDLE_TICK);
         move_to(&mut t, 6, 2); // the same control: nothing more to post
         assert!(timed_event::next_due().is_none());
+    }
+}
+
+#[cfg(kani)]
+mod verification {
+    use super::*;
+
+    #[kani::proof]
+    fn proof_tooltip_popup_area_stays_within_extent() {
+        let ext_w: i16 = kani::any();
+        let ext_h: i16 = kani::any();
+        kani::assume(ext_w >= 0 && ext_h >= 0);
+        let extent = Rect::new(0, 0, ext_w, ext_h);
+
+        let target = Rect::new(kani::any(), kani::any(), kani::any(), kani::any());
+        let text_len: usize = kani::any();
+
+        if let Some(area) = Tooltip::compute_popup_area(extent, target, text_len) {
+            assert!(area.a.x >= 0);
+            assert!(area.b.x > area.a.x);
+            assert!(area.b.x <= ext_w);
+            assert!(area.a.y >= 0);
+            assert_eq!(area.b.y, area.a.y + 1);
+            assert!(area.b.y <= ext_h);
+        }
     }
 }

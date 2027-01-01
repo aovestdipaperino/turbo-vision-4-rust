@@ -2,7 +2,7 @@
 
 [package]
 name = "turbo-vision"
-version = "4.4.1"
+version = "4.5.0"
 edition = "2024"
 authors = ["enzinol@gmail.com"]
 license = "MIT"
@@ -98,6 +98,7 @@ missing_debug_implementations = "allow"  # Many types don't need Debug for UI fr
 redundant_imports = "warn"
 redundant_lifetimes = "warn"
 trivial_numeric_casts = "allow"  # Allow explicit casts for clarity in coordinate math
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(kani)'] }
 unsafe_op_in_unsafe_fn = "warn"
 unused_lifetimes = "warn"
 

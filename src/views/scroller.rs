@@ -42,9 +42,11 @@ impl Scroller {
 
     /// Maximum scroll offset: content size minus one page, never negative.
     fn max_delta(&self) -> Point {
+        let page_w = i32::from(self.core.bounds.b.x) - i32::from(self.core.bounds.a.x);
+        let page_h = i32::from(self.core.bounds.b.y) - i32::from(self.core.bounds.a.y);
         Point::new(
-            (self.limit.x - self.core.bounds.width()).max(0),
-            (self.limit.y - self.core.bounds.height()).max(0),
+            (i32::from(self.limit.x) - page_w).clamp(0, i32::from(i16::MAX)) as i16,
+            (i32::from(self.limit.y) - page_h).clamp(0, i32::from(i16::MAX)) as i16,
         )
     }
 
@@ -87,8 +89,8 @@ impl Scroller {
         // Matches Borland TScroller::setLimit: the scrollbar's maximum is
         // content size minus one page (you can't scroll a full page past the
         // end) and paging moves size-1 lines so one line of overlap remains
-        let page_w = i32::from(self.core.bounds.width());
-        let page_h = i32::from(self.core.bounds.height());
+        let page_w = i32::from(self.core.bounds.b.x) - i32::from(self.core.bounds.a.x);
+        let page_h = i32::from(self.core.bounds.b.y) - i32::from(self.core.bounds.a.y);
 
         if let Some(ref mut h_bar) = self.h_scrollbar {
             h_bar.set_params(
@@ -339,5 +341,32 @@ mod tests {
 
         assert_eq!(scroller.get_delta(), Point::zero());
         assert_eq!(scroller.get_limit(), Point::zero());
+    }
+}
+
+#[cfg(kani)]
+mod verification {
+    use super::*;
+
+    #[kani::proof]
+    fn proof_scroller_clamping_invariants() {
+        let bounds = Rect::new(kani::any(), kani::any(), kani::any(), kani::any());
+        let mut scroller = Scroller::new(bounds, None, None);
+
+        let lim_x: i16 = kani::any();
+        let lim_y: i16 = kani::any();
+        scroller.set_limit(lim_x, lim_y);
+        assert!(scroller.get_limit().x >= 0 && scroller.get_limit().y >= 0);
+
+        let max = scroller.max_delta();
+        assert!(max.x >= 0 && max.y >= 0);
+        assert!(scroller.get_delta().x >= 0 && scroller.get_delta().x <= max.x);
+        assert!(scroller.get_delta().y >= 0 && scroller.get_delta().y <= max.y);
+
+        let sx: i16 = kani::any();
+        let sy: i16 = kani::any();
+        scroller.scroll_to(sx, sy);
+        assert!(scroller.get_delta().x >= 0 && scroller.get_delta().x <= max.x);
+        assert!(scroller.get_delta().y >= 0 && scroller.get_delta().y <= max.y);
     }
 }

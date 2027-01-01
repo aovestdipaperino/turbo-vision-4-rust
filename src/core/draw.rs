@@ -72,8 +72,12 @@ impl DrawBuffer {
 
     /// Copy cells from another buffer
     pub fn move_buf(&mut self, pos: usize, src: &[Cell], count: usize) {
-        let end = (pos + count).min(self.data.len()).min(pos + src.len());
-        self.data[pos..end].copy_from_slice(&src[..(end - pos)]);
+        if pos >= self.data.len() {
+            return;
+        }
+        let avail = self.data.len() - pos;
+        let n = count.min(avail).min(src.len());
+        self.data[pos..pos + n].copy_from_slice(&src[..n]);
     }
 
     /// Put a single character at a position
@@ -193,5 +197,49 @@ mod tests {
         assert_eq!(buf.data[0].ch, 'H');
         assert_eq!(buf.data[6].ch, ' ');
         assert_eq!(buf.data[12].ch, '!');
+    }
+}
+
+#[cfg(kani)]
+mod verification {
+    use super::*;
+
+    #[kani::proof]
+    #[kani::unwind(6)]
+    fn proof_move_buf_panic_free() {
+        let buf_len: usize = kani::any();
+        let src_len: usize = kani::any();
+        kani::assume(buf_len <= 4 && src_len <= 4);
+
+        let pos: usize = kani::any();
+        let count: usize = kani::any();
+        kani::assume(pos <= 6 || pos == usize::MAX);
+        kani::assume(count <= 6 || count == usize::MAX);
+
+        let mut buf = DrawBuffer::new(4);
+        buf.data.truncate(buf_len);
+        let src_arr = [Cell::new('X', Attr::from_u8(0x1F)); 4];
+        buf.move_buf(pos, &src_arr[..src_len], count);
+
+        assert_eq!(buf.len(), buf_len);
+        if pos < buf_len && count > 0 && src_len > 0 {
+            assert_eq!(buf.data[pos].ch, 'X');
+        }
+    }
+
+    #[kani::proof]
+    #[kani::unwind(10)]
+    fn proof_move_char_and_put_panic_free() {
+        let buf_len: usize = kani::any();
+        kani::assume(buf_len <= 8);
+        let pos: usize = kani::any();
+        let count: usize = kani::any();
+        let attr = Attr::from_u8(kani::any());
+
+        let mut buf = DrawBuffer::new(buf_len);
+        buf.move_char(pos, 'A', attr, count);
+        buf.put_char(pos, 'B', attr);
+        buf.put_attribute(pos, attr);
+        assert_eq!(buf.len(), buf_len);
     }
 }

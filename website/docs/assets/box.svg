@@ -2,7 +2,7 @@
   <title>Turbo Vision for Rust</title>
   <defs>
     <!-- THE VERSION, as major.minor. The front and the spine both show this line. -->
-    <text id="version" text-anchor="middle">4.4</text>
+    <text id="version" text-anchor="middle">4.5</text>
 
     <!-- Anton, digits and the point only. Copyright 2020 The Anton Project Authors
          (https://github.com/googlefonts/AntonFont.git), SIL Open Font License 1.1.

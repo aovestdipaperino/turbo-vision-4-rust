@@ -232,7 +232,9 @@ fn write_chunk<W: Write>(w: &mut W, kind: &[u8; 4], data: &[u8]) -> io::Result<(
 /// Wrap raw bytes in a zlib stream using only uncompressed (stored) blocks.
 fn zlib_stored(raw: &[u8]) -> Vec<u8> {
     // zlib header: CM=8/CINFO=7 (0x78), FLG chosen so (0x78<<8 | FLG) % 31 == 0.
-    let mut out = vec![0x78u8, 0x01];
+    let mut out = Vec::with_capacity(raw.len() + 16);
+    out.push(0x78u8);
+    out.push(0x01u8);
     let mut i = 0;
     if raw.is_empty() {
         // One empty final stored block.
@@ -280,6 +282,75 @@ fn write_png<W: Write>(w: &mut W, width: usize, height: usize, rgb: &[u8]) -> io
 
     // IEND
     write_chunk(w, b"IEND", &[])
+}
+
+#[cfg(kani)]
+mod verification {
+    use super::*;
+
+    #[kani::proof]
+    fn proof_font_glyph_all_ascii() {
+        let cp: u32 = kani::any();
+        kani::assume((FONT_FIRST..=FONT_LAST).contains(&cp));
+        let mask = font_glyph(cp);
+        assert_eq!(mask.len(), FONT_H);
+    }
+
+    #[kani::proof]
+    #[kani::unwind(22)]
+    fn proof_procedural_fill_rect_bounds_safe() {
+        let x0: usize = kani::any();
+        let y0: usize = kani::any();
+        let x1: usize = kani::any();
+        let y1: usize = kani::any();
+        kani::assume(x0 <= 12 && x1 <= 12 && y0 <= 20 && y1 <= 20);
+        let mut mask = [0u8; FONT_H];
+        procedural::fill_rect(&mut mask, x0, y0, x1, y1);
+    }
+
+    #[kani::proof]
+    #[kani::unwind(5)]
+    fn proof_zlib_stored_header_and_roundtrip() {
+        // Empty input produces one empty final stored block
+        let empty_out = zlib_stored(&[]);
+        assert_eq!(empty_out[0], 0x78);
+        assert_eq!(
+            ((u16::from(empty_out[0]) << 8) | u16::from(empty_out[1])) % 31,
+            0
+        );
+        assert_eq!(empty_out[2], 0x01);
+        assert_eq!(u16::from_le_bytes([empty_out[3], empty_out[4]]), 0);
+        assert_eq!(u16::from_le_bytes([empty_out[5], empty_out[6]]), 0xffff);
+        assert_eq!(&empty_out[7..], &adler32(&[]).to_be_bytes());
+
+        // Arbitrary 2-byte payload roundtrips with valid header, NLEN, and Adler-32
+        let raw: [u8; 2] = [kani::any(), kani::any()];
+        let out = zlib_stored(&raw);
+        assert_eq!(out[0], 0x78);
+        let header = (u16::from(out[0]) << 8) | u16::from(out[1]);
+        assert_eq!(header % 31, 0);
+        assert_eq!(out[2], 0x01);
+        let block_len = u16::from_le_bytes([out[3], out[4]]);
+        let block_nlen = u16::from_le_bytes([out[5], out[6]]);
+        assert_eq!(block_len, !block_nlen);
+        assert_eq!(block_len, 2);
+        assert_eq!(&out[7..9], &raw);
+        assert_eq!(&out[9..], &adler32(&raw).to_be_bytes());
+    }
+
+    #[kani::proof]
+    #[kani::unwind(6)]
+    fn proof_crc32_and_adler32_invariants() {
+        let raw: [u8; 4] = kani::any();
+        let len: usize = kani::any();
+        kani::assume(len <= raw.len());
+        let slice = &raw[..len];
+
+        let _ = crc32(slice);
+        let adler = adler32(slice);
+        assert!((adler & 0xffff) < 65521);
+        assert!((adler >> 16) < 65521);
+    }
 }
 
 /// Every non-ASCII character the framework itself puts on screen, found by

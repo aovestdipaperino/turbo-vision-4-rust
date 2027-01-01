@@ -175,8 +175,14 @@ impl ProgressBar {
 
     /// Completion as a whole percentage in `0..=100`, truncated.
     pub fn percent(&self) -> u32 {
+        Self::compute_percent(self.value, self.max)
+    }
+
+    fn compute_percent(value: u64, max: u64) -> u32 {
         // Compute in integers so 99.9% never rounds up to a misleading 100%.
-        ((u128::from(self.value) * 100) / u128::from(self.max)) as u32
+        let max = max.max(1);
+        let value = value.min(max);
+        ((u128::from(value) * 100) / u128::from(max)) as u32
     }
 
     /// Current mode.
@@ -236,25 +242,28 @@ impl ProgressBar {
             return;
         }
         let width = self.core.bounds.width_clamped().max(0) as u16;
+        let (pos, forward) = Self::step_marquee(self.marquee_pos, self.marquee_forward, width);
+        self.marquee_pos = pos;
+        self.marquee_forward = forward;
+    }
+
+    fn step_marquee(pos: u16, forward: bool, width: u16) -> (u16, bool) {
         let block = Self::marquee_width(width);
         // The leading edge travels over the cells the block cannot occupy.
         let span = width.saturating_sub(block);
         if span == 0 {
-            self.marquee_pos = 0;
-            return;
+            return (0, forward);
         }
-        if self.marquee_forward {
-            if self.marquee_pos >= span {
-                self.marquee_forward = false;
-                self.marquee_pos = span.saturating_sub(1);
+        if forward {
+            if pos >= span {
+                (span.saturating_sub(1), false)
             } else {
-                self.marquee_pos += 1;
+                (pos + 1, true)
             }
-        } else if self.marquee_pos == 0 {
-            self.marquee_forward = true;
-            self.marquee_pos = 1.min(span);
+        } else if pos == 0 {
+            (1.min(span), true)
         } else {
-            self.marquee_pos -= 1;
+            (pos - 1, false)
         }
     }
 
@@ -284,11 +293,17 @@ impl ProgressBar {
     /// Number of whole filled cells plus the eighths of the next cell, for a
     /// determinate bar of `width` cells.
     fn fill_cells(&self, width: u16) -> (u16, u32) {
+        Self::compute_fill_cells(self.value, self.max, width)
+    }
+
+    fn compute_fill_cells(value: u64, max: u64, width: u16) -> (u16, u32) {
         if width == 0 {
             return (0, 0);
         }
+        let max = max.max(1);
+        let value = value.min(max);
         let eighths_total = u128::from(width) * 8;
-        let filled_eighths = (u128::from(self.value) * eighths_total) / u128::from(self.max);
+        let filled_eighths = (u128::from(value) * eighths_total) / u128::from(max);
         let whole = (filled_eighths / 8) as u16;
         let rem = (filled_eighths % 8) as u32;
         (whole.min(width), rem)
@@ -662,5 +677,50 @@ mod tests {
             .build();
         assert_eq!(b.max(), 7);
         assert_eq!(b.caption_text().as_deref(), Some("Loading"));
+    }
+}
+
+#[cfg(kani)]
+mod verification {
+    use super::*;
+
+    #[kani::proof]
+    fn proof_progress_bar_determinate_invariants() {
+        let max_choices: [u64; 7] = [0, 1, 2, 7, 100, 1_000, u64::MAX];
+        let idx: usize = kani::any();
+        kani::assume(idx < max_choices.len());
+        let max = max_choices[idx];
+        let val: u64 = kani::any();
+        let width: u16 = kani::any();
+
+        let pct = ProgressBar::compute_percent(val, max);
+        assert!(pct <= 100);
+
+        let (whole, rem) = ProgressBar::compute_fill_cells(val, max, width);
+        assert!(whole <= width);
+        assert!(rem < 8);
+        if whole == width {
+            assert_eq!(rem, 0);
+        }
+
+        assert_eq!(
+            ProgressStyle::Smooth.partial_char(rem).is_some(),
+            rem > 0 && rem < 8
+        );
+    }
+
+    #[kani::proof]
+    fn proof_progress_bar_marquee_bounds() {
+        let width: u16 = kani::any();
+        let block = ProgressBar::marquee_width(width);
+        assert!(block <= width);
+        let span = width.saturating_sub(block);
+
+        let pos: u16 = kani::any();
+        kani::assume(pos <= span);
+        let forward: bool = kani::any();
+
+        let (next_pos, _next_fwd) = ProgressBar::step_marquee(pos, forward, width);
+        assert!(next_pos <= span);
     }
 }
